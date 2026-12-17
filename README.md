@@ -1,3 +1,31 @@
+# RustStream
+
+RustStream 是基于 [RustDesk 1.5.5](https://github.com/rustdesk/rustdesk/tree/1.5.5) 的桌面端私密直播实验项目。开发分支为 `feat/live-mode`，目前面向 Windows x64 和 Apple Silicon。
+
+## 试用直播模式
+
+1. 主播打开「设置 → 安全 → 权限」，确认已勾选「RustStream · 仅共享屏幕」。新连接默认关闭键鼠、剪贴板和文件传输，已有连接需重连才会应用新的默认值。关闭这个选项会恢复原来的远程访问策略。
+2. 主播在「常规 → 音频输入设备」检查系统音频。Mac 需要录屏授权。已有静音设置和禁止传声的策略仍然生效。
+3. 观众通过 ID 和一次性密码连接。新观看配置以 60 fps 为目标，实际帧率和码率取决于硬件、网络及中继限制。ID 连接仍依赖 RustDesk 的连接协商服务。
+4. 需要控制时，主播在当前连接的权限面板单击键盘图标授予或收回键鼠权限。断开后再次连接应恢复仅观看。
+
+**测试范围**　当前客户端沿用 RustDesk 的应用标识、配置和服务名。请使用独立测试环境，避免覆盖已有安装。原有语音通话会切换采集设备，多人会话尚未隔离麦克风音频。请先做双人测试。
+
+## 构建与验证
+
+[桌面构建记录](https://github.com/solstice621/RustStream/actions?query=branch%3Afeat%2Flive-mode) 提供按提交区分的测试包。选择成功的运行，下载 `RustStream-windows-x64` 或 `RustStream-macos-arm64`，解压后按附带的 SHA-256 文件核对。Windows 提供便携版，macOS 提供临时签名、未经公证的 DMG。运行记录中的 bridge 文件仅供编译使用。
+
+| 平台 | Rust | Flutter | 构建选项 |
+| --- | --- | --- | --- |
+| Windows x64 | 1.75 | 3.24.5 | `--portable --flutter --skip-portable-pack --hwcodec --vram` |
+| macOS arm64 | 1.81 | 3.44.9 | `--flutter --hwcodec --unix-file-copy-paste --screencapturekit` |
+
+源码检出后运行 `git submodule update --init --recursive`。完整的桥接、依赖准备、编译和验收步骤见 [live-build.yml](.github/workflows/live-build.yml)。构建完成后还需按 [实施计划](PLAN.md) 第 5 节验证 Windows 和 Mac 互连、声音、授权与重连行为。
+
+## 上游 RustDesk 文档
+
+下方内容保留上游使用说明，下载链接指向原版 RustDesk。
+
 <p align="center">
   <img src="res/logo-header.svg" alt="RustDesk - Your remote desktop"><br>
   <a href="#raw-steps-to-build">Build</a> •
