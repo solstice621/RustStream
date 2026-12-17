@@ -62,6 +62,10 @@ pub fn set_voice_call_input_device(device: Option<String>, set_if_present: bool)
 
 #[inline]
 fn get_audio_input() -> String {
+    if crate::live_mode::enabled() {
+        // A saved RustDesk input may be a microphone. Only use one on an accepted call.
+        return get_voice_call_input_device().unwrap_or_default();
+    }
     VOICE_CALL_INPUT_DEVICE
         .lock()
         .unwrap()
@@ -382,6 +386,9 @@ mod cpal_impl {
             return get_audio_input(&audio_input);
         }
         if !is_screen_capture_kit_available() {
+            if crate::live_mode::enabled() {
+                bail!("ScreenCaptureKit unavailable for system audio");
+            }
             return get_audio_input("");
         }
         let device = HOST_SCREEN_CAPTURE_KIT
@@ -429,6 +436,9 @@ mod cpal_impl {
     #[cfg(not(any(windows, feature = "screencapturekit")))]
     fn get_device() -> ResultType<(Device, SupportedStreamConfig)> {
         let audio_input = super::get_audio_input();
+        if audio_input.is_empty() && crate::live_mode::enabled() {
+            bail!("System audio requires a build with ScreenCaptureKit");
+        }
         get_audio_input(&audio_input)
     }
 

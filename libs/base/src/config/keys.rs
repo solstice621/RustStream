@@ -38,6 +38,7 @@ pub const OPTION_SYNC_AB_WITH_RECENT_SESSIONS: &str = "sync-ab-with-recent-sessi
 pub const OPTION_SYNC_AB_TAGS: &str = "sync-ab-tags";
 pub const OPTION_FILTER_AB_BY_INTERSECTION: &str = "filter-ab-by-intersection";
 pub const OPTION_ACCESS_MODE: &str = "access-mode";
+pub const OPTION_LIVE_MODE_DEFAULT: &str = "live-mode-default";
 pub const OPTION_ENABLE_KEYBOARD: &str = "enable-keyboard";
 pub const OPTION_ENABLE_CLIPBOARD: &str = "enable-clipboard";
 pub const OPTION_ENABLE_FILE_TRANSFER: &str = "enable-file-transfer";
@@ -299,6 +300,7 @@ pub const KEYS_LOCAL_SETTINGS: &[&str] = &[
 // DEFAULT_SETTINGS, OVERWRITE_SETTINGS
 pub const KEYS_SETTINGS: &[&str] = &[
     OPTION_ACCESS_MODE,
+    OPTION_LIVE_MODE_DEFAULT,
     OPTION_ENABLE_KEYBOARD,
     OPTION_ENABLE_CLIPBOARD,
     OPTION_ENABLE_FILE_TRANSFER,

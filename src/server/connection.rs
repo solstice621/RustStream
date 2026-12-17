@@ -2838,6 +2838,9 @@ impl Connection<'_> {
 
     #[inline]
     pub fn is_permission_enabled_locally(enable_prefix_option: &str) -> bool {
+        if crate::live_mode::enabled() {
+            return crate::live_mode::allows_initial_permission(enable_prefix_option);
+        }
         #[cfg(feature = "flutter")]
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
@@ -2879,6 +2882,10 @@ impl Connection<'_> {
                 if let Some(enabled) =
                     crate::get_control_permission(control_permissions.permissions, permission)
                 {
+                    // An upstream grant is not the host's per-session consent.
+                    if enabled && crate::live_mode::enabled() {
+                        return crate::live_mode::allows_initial_permission(enable_prefix_option);
+                    }
                     return enabled;
                 }
             }
@@ -7098,6 +7105,14 @@ pub fn get_control_permission_state(
     permission: hbb_common::rendezvous_proto::control_permissions::Permission,
     disable_if_has_disabled: bool,
 ) -> Option<bool> {
+    use hbb_common::rendezvous_proto::control_permissions::Permission as ControlPermission;
+    if matches!(
+        permission,
+        ControlPermission::file | ControlPermission::remote_modify
+    ) && crate::live_mode::enabled()
+    {
+        return Some(false);
+    }
     let control_permissions = CONTROL_PERMISSIONS_ARRAY.lock().unwrap();
     let mut has_enable = false;
     let mut has_disable = false;
@@ -7473,6 +7488,31 @@ fn ip_whitelist_entries(option: &str) -> Vec<String> {
 mod test {
     #[allow(unused)]
     use super::*;
+
+    #[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
+    #[test]
+    fn live_mode_respects_denials_and_requires_local_control_grants() {
+        use hbb_common::rendezvous_proto::control_permissions::Permission as Control;
+        let policy = |p: Control, value: u64| {
+            Some(ControlPermissions {
+                permissions: value << (2 * p.value()),
+                ..Default::default()
+            })
+        };
+        for (option, permission) in [
+            (keys::OPTION_ENABLE_KEYBOARD, Control::keyboard),
+            (keys::OPTION_ENABLE_CLIPBOARD, Control::clipboard),
+            (keys::OPTION_ENABLE_FILE_TRANSFER, Control::file),
+        ] {
+            assert!(!Connection::permission(option, &None));
+            assert!(!Connection::permission(option, &policy(permission, 2)));
+        }
+        assert!(Connection::permission(keys::OPTION_ENABLE_AUDIO, &None));
+        assert!(!Connection::permission(
+            keys::OPTION_ENABLE_AUDIO,
+            &policy(Control::audio, 1)
+        ));
+    }
 
     // The registry is process-global and the harness runs tests in parallel threads, so every
     // test that admits connections holds this first; a poisoned lock is still a lock.

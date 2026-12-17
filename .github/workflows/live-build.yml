@@ -198,6 +198,16 @@ jobs:
           hdiutil verify "$PACKAGE"
           shasum -a 256 "$PACKAGE" > "$PACKAGE.sha256"
 
+      - name: Test live mode with the packaged feature set
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            features=$(python3 build.py --portable --flutter --skip-portable-pack --hwcodec --vram --print-features)
+          else
+            features=$(python3 build.py --flutter --hwcodec --unix-file-copy-paste --screencapturekit --print-features)
+          fi
+          cargo test --locked --release --lib --features "$features" live_mode
+
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: RustStream-${{ matrix.platform }}

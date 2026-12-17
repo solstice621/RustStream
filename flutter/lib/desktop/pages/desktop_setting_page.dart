@@ -787,6 +787,30 @@ class _GeneralState extends State<_General> {
       return const Offstage();
     }
 
+    if ((isWindows || isMacOS) && mainGetBoolOptionSync(kOptionLiveModeDefault)) {
+      final needsPermission =
+          isMacOS && !bind.mainIsCanScreenRecording(prompt: false);
+      final source = bind.mainAudioSupportLoopback()
+          ? translate('System Sound')
+          : translate('Not available');
+      return _Card(title: 'Audio Input Device', children: [
+        Row(children: [
+          Expanded(
+            child: Text(needsPermission ? translate('config_screen') : source),
+          ),
+          if (needsPermission)
+            TextButton(
+              onPressed: () {
+                bind.mainIsCanScreenRecording(prompt: true);
+                launchUrl(Uri.parse(
+                    'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'));
+              },
+              child: Text(translate('Configure')),
+            ),
+        ]).marginOnly(left: _kContentHMargin),
+      ]);
+    }
+
     builder(devices, currentDevice, setDevice) {
       final child = ComboBox(
         keys: devices,
@@ -1210,6 +1234,9 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
     bool enabled = !locked;
     // Simple temp wrapper for PR check
     tmpWrapper() {
+      final supportsLiveMode = !isWeb && (isWindows || isMacOS);
+      final liveMode =
+          supportsLiveMode && mainGetBoolOptionSync(kOptionLiveModeDefault);
       String accessMode = bind.mainGetOptionSync(key: kOptionAccessMode);
       _AccessMode mode;
       if (accessMode == 'full') {
@@ -1236,8 +1263,15 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
           break;
       }
 
+      if (liveMode) fakeValue = false;
       return _Card(title: 'Permissions', children: [
-        ComboBox(
+        if (supportsLiveMode)
+          _OptionCheckBox(context, "RustStream · ${translate('Screen Share')}",
+              kOptionLiveModeDefault,
+              enabled: enabled,
+              update: (_) => setState(() {})),
+        if (!liveMode)
+          ComboBox(
             keys: [
               defaultOptionAccessMode,
               'full',
@@ -1269,7 +1303,8 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
                 context, 'Enable file transfer', kOptionEnableFileTransfer,
                 enabled: enabled, fakeValue: fakeValue),
             _OptionCheckBox(context, 'Enable audio', kOptionEnableAudio,
-                enabled: enabled, fakeValue: fakeValue),
+                enabled: enabled,
+                fakeValue: liveMode && mode != _AccessMode.view ? null : fakeValue),
             _OptionCheckBox(context, 'Enable camera', kOptionEnableCamera,
                 enabled: enabled, fakeValue: fakeValue),
             _OptionCheckBox(context, 'Enable terminal', kOptionEnableTerminal,
