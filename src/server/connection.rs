@@ -460,6 +460,8 @@ pub struct Connection<'a> {
     options_in_login: Option<OptionMessage>,
     #[cfg(not(any(target_os = "ios")))]
     pressed_modifiers: HashSet<rdev::Key>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    live_modifiers: Option<crate::live_modifiers::HeldModifiers>,
     closed: bool,
     sent_final_message: bool,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -692,6 +694,8 @@ impl Connection<'_> {
             options_in_login: None,
             #[cfg(not(any(target_os = "ios")))]
             pressed_modifiers: Default::default(),
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            live_modifiers: crate::live_mode::enabled().then(Default::default),
             closed: false,
             sent_final_message: false,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -867,6 +871,15 @@ impl Connection<'_> {
                             }
                             if &name == "keyboard" {
                                 conn.keyboard = enabled;
+                                if !enabled {
+                                    conn.release_live_modifiers();
+                                }
+                                if crate::live_mode::enabled() {
+                                    conn.send_to_cm(ipc::Data::SwitchPermission {
+                                        name: "keyboard".to_owned(),
+                                        enabled: conn.keyboard,
+                                    });
+                                }
                                 conn.send_permission(Permission::Keyboard, enabled).await;
                                 // Until authorized, only record the value; try_sub_monitor_services subscribes from it.
                                 if let Some(s) = conn.server.upgrade().filter(|_| conn.authorized) {
@@ -3529,7 +3542,9 @@ impl Connection<'_> {
                             me.press
                         };
 
-                        if let Some(key) = key {
+                        if let Some(held) = self.live_modifiers.as_mut() {
+                            held.observe(&me, key);
+                        } else if let Some(key) = key {
                             if is_press {
                                 self.pressed_modifiers.insert(key);
                             } else {
@@ -5227,6 +5242,9 @@ impl Connection<'_> {
         if let Ok(q) = o.disable_keyboard.enum_value() {
             if q != BoolOption::NotSet {
                 self.disable_keyboard = q == BoolOption::Yes;
+                if self.disable_keyboard {
+                    self.release_live_modifiers();
+                }
                 if let Some(s) = self.server.upgrade() {
                     s.write().unwrap().subscribe(
                         super::clipboard_service::NAME,
@@ -5971,8 +5989,22 @@ impl Connection<'_> {
         }
     }
 
+    fn release_live_modifiers(&mut self) {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if let Some(held) = self.live_modifiers.as_mut() {
+            // Use the same FIFO as key-down, including the Windows portable input path.
+            for event in held.releases() {
+                if self.tx_input.send(MessageInput::Key((event, false))).is_err() {
+                    log::warn!("Input worker closed before modifier release");
+                    break;
+                }
+            }
+        }
+    }
+
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn release_pressed_modifiers(&mut self) {
+        self.release_live_modifiers();
         for modifier in self.pressed_modifiers.iter() {
             rdev::simulate(&rdev::EventType::KeyRelease(*modifier)).ok();
         }

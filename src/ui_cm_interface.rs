@@ -585,15 +585,16 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                     self.cm.new_message(self.conn_id, text);
                                 }
                                 Data::SwitchPermission { name, enabled } => {
-                                    // Keep this branch scoped to privacy mode rollback.
-                                    // Other CM permission toggles are updated optimistically by the UI itself.
-                                    // The backend currently sends SwitchPermission back to CM only when
-                                    // privacy-mode turn-off fails and the UI state must be restored.
-                                    if name == "privacy_mode" {
+                                    // Live keyboard grants and privacy rollbacks reflect the host's actual state.
+                                    if name == "privacy_mode" || name == "keyboard" {
                                         let client = {
                                             let mut clients = CLIENTS.write().unwrap();
                                             clients.get_mut(&self.conn_id).map(|c| {
-                                                c.privacy_mode = enabled;
+                                                if name == "keyboard" {
+                                                    c.keyboard = enabled;
+                                                } else {
+                                                    c.privacy_mode = enabled;
+                                                }
                                                 c.clone()
                                             })
                                         };

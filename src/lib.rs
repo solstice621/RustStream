@@ -15,6 +15,8 @@ mod server;
 pub use self::server::*;
 mod client;
 mod live_mode;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod live_modifiers;
 mod lan;
 #[cfg(not(any(target_os = "ios")))]
 mod rendezvous_mediator;
