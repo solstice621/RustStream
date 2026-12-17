@@ -2865,7 +2865,8 @@ class _ChatMenuState extends State<_ChatMenu> {
 
   @override
   Widget build(BuildContext context) {
-    if (isWeb ||
+    if (widget.ffi.chatModel.liveChat != null ||
+        isWeb ||
         bind.mainGetBuildinOption(key: kOptionHideToolbarVoiceCall) == 'Y') {
       return buildTextChatButton();
     } else {
@@ -2972,6 +2973,20 @@ class _VoiceCallMenu extends StatelessWidget {
     return Obx(
       () {
         switch (ffi.chatModel.voiceCallStatus.value) {
+          case VoiceCallStatus.notStarted:
+            if (ffi.chatModel.liveChat == null ||
+                bind.mainGetBuildinOption(key: kOptionHideToolbarVoiceCall) ==
+                    'Y') {
+              return const Offstage();
+            }
+            return _IconMenuButton(
+              assetName: 'assets/voice_call.svg',
+              tooltip: 'Voice call',
+              onPressed: () =>
+                  bind.sessionRequestVoiceCall(sessionId: ffi.sessionId),
+              color: _ToolbarTheme.blueColor,
+              hoverColor: _ToolbarTheme.hoverBlueColor,
+            );
           case VoiceCallStatus.waitingForResponse:
             return buildCallWaiting(context);
           case VoiceCallStatus.connected:

@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 
 import '../../consts.dart';
+import '../../common/widgets/chat_page.dart';
 import '../../common/widgets/overlay.dart';
 import '../../common/widgets/remote_input.dart';
 import '../../common.dart';
@@ -20,6 +21,7 @@ import '../../models/platform_model.dart';
 import '../../models/shortcut_model.dart';
 import '../../common/shared_state.dart';
 import '../../utils/image.dart';
+import '../widgets/live_chat.dart';
 import '../widgets/remote_toolbar.dart';
 import '../widgets/kb_layout_type_chooser.dart';
 import '../widgets/tabbar_widget.dart';
@@ -816,10 +818,22 @@ class _RemotePageState extends State<RemotePage>
             _blockableOverlayState = BlockableOverlayState();
             _blockableOverlayState.applyFfi(_ffi);
           }
+          final liveChat = _ffi.chatModel.liveChat;
           // Block the whole `bodyWidget()` when dialog shows.
           return BlockableOverlay(
             underlying: bodyWidget(),
             state: _blockableOverlayState,
+            upperLayer: liveChat == null
+                ? null
+                : [
+                    OverlayEntry(
+                      builder: (_) => LiveChatSidebar(
+                        controller: liveChat,
+                        translate: translate,
+                        chatBuilder: (_) => ChatPage(chatModel: _ffi.chatModel),
+                      ),
+                    ),
+                  ],
           );
         } else {
           // `_blockableOverlayState` is not recreated here.
