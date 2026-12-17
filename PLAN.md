@@ -67,7 +67,7 @@ CPAL 麦克风采集
 - [x] 参考 `.github/workflows/flutter-build.yml` 新建精简 workflow `.github/workflows/live-build.yml`：
   - 保留 `generate-bridge` Job；
   - 保留 `windows-2022`（仅 x64 Flutter）；
-  - 采用上游 `macos-26`（Apple Silicon，开启 `--screencapturekit`，Intel 按需补充）；
+  - 使用 `macos-15`（Apple Silicon，开启 `--screencapturekit`，Intel 按需补充）。基线使用的 `macos-26` 曾因构建机容量不足超时；
   - 仅生成 Windows x64 便携包和 Apple Silicon DMG，附带 SHA-256 校验文件。
 - [x] 配置 vcpkg / Cargo / Flutter 缓存，缩短二次构建耗时。
 - [ ] 确认本地开发环境（如果要在本地调试）：安装与 CI 一致的 Rust 版本（macOS 需满足 `cidre` 最低 Rust 版本要求）及 Flutter 版本。

@@ -9,10 +9,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ruststream-desktop-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   generate-bridge:
     uses: ./.github/workflows/bridge.yml
@@ -23,6 +19,9 @@ jobs:
     name: ${{ matrix.platform }}
     needs: generate-bridge
     runs-on: ${{ matrix.runner }}
+    concurrency:
+      group: ruststream-${{ github.ref }}-${{ matrix.platform }}
+      cancel-in-progress: false
     timeout-minutes: 150
     strategy:
       fail-fast: false
@@ -36,7 +35,7 @@ jobs:
             triplet: x64-windows-static
             extension: exe
           - platform: macos-arm64
-            runner: macos-26
+            runner: macos-15
             rust: '1.81'
             flutter: '3.44.9'
             bridge: bridge-artifact-flutter-3.44
