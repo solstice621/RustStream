@@ -1,0 +1,200 @@
+name: RustStream desktop
+
+on:
+  push:
+    branches: [feat/live-mode]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ruststream-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  generate-bridge:
+    uses: ./.github/workflows/bridge.yml
+    with:
+      use-cache: true
+
+  desktop:
+    name: ${{ matrix.platform }}
+    needs: generate-bridge
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            runner: windows-2022
+            rust: '1.75'
+            flutter: '3.24.5'
+            bridge: bridge-artifact
+            triplet: x64-windows-static
+            extension: exe
+          - platform: macos-arm64
+            runner: macos-26
+            rust: '1.81'
+            flutter: '3.44.9'
+            bridge: bridge-artifact-flutter-3.44
+            triplet: arm64-osx
+            extension: dmg
+    env:
+      VERSION: '1.5.5'
+      VCPKG_COMMIT_ID: 9e593bb18ea69cc5095e012465dcd675a822ed0d
+      VCPKG_DEFAULT_HOST_TRIPLET: ${{ matrix.triplet }}
+      PACKAGE: RustStream-${{ matrix.platform }}.${{ matrix.extension }}
+
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: ${{ matrix.bridge }}
+
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          toolchain: ${{ matrix.rust }}
+          components: rustfmt
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32
+        with:
+          prefix-key: ruststream-${{ matrix.platform }}
+
+      - name: Install LLVM on Windows
+        if: runner.os == 'Windows'
+        uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0
+        with:
+          version: '15.0.6'
+
+      - name: Install Flutter on Windows
+        if: runner.os == 'Windows'
+        uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225
+        with:
+          flutter-version: ${{ matrix.flutter }}
+          architecture: x64
+          cache: true
+
+      - name: Install the matching RustDesk Windows engine
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          flutter precache --windows
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Invoke-WebRequest https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile engine.zip
+          if ((Get-FileHash engine.zip).Hash -ne 'ec8cabf36ee4ff24c8d98de25b00e70781eb03876265aee84d0fe554a110036e') {
+            throw 'Unexpected Windows Flutter engine hash'
+          }
+          $bin = Split-Path (Get-Command flutter).Source
+          Expand-Archive engine.zip "$bin/cache/artifacts/engine/windows-x64-release" -Force
+
+      - name: Apply the Flutter 3.24 dropdown fix unless already cached
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          patch="$PWD/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
+          cd "$(dirname "$(command -v flutter)")/.."
+          git apply --reverse --check "$patch" 2>/dev/null || git apply "$patch"
+
+      - name: Install Flutter on macOS
+        if: runner.os == 'macOS'
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: ${{ matrix.flutter }}
+          cache: true
+
+      - name: Prepare macOS SDK and Flutter 3.44 dependencies
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          brew install llvm gnu-sed
+          command -v pkg-config || brew install pkg-config
+          export PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
+          flutter config --no-enable-swift-package-manager
+          binding="$(dirname "$(command -v flutter)")/../packages/flutter/lib/src/scheduler/binding.dart"
+          sed -i 's|^\([[:space:]]*\)_setFramesEnabledState(false);|\1//_setFramesEnabledState(false);|' "$binding"
+          bash .github/patches/apply_flutter_3.44_source_patches.sh
+          # ScreenCaptureKit requires 12.3 across Cargo, CocoaPods and Xcode.
+          sed -i 's/MACOSX_DEPLOYMENT_TARGET=10.14/MACOSX_DEPLOYMENT_TARGET=12.3/' build.py
+          sed -i "s/platform :osx, '10.14'/platform :osx, '12.3'/" flutter/macos/Podfile
+          sed -i 's/osx_minimum_system_version = "10.14"/osx_minimum_system_version = "12.3"/' Cargo.toml
+          sed -i 's/MACOSX_DEPLOYMENT_TARGET = 10.14;/MACOSX_DEPLOYMENT_TARGET = 12.3;/' flutter/macos/Runner.xcodeproj/project.pbxproj
+          echo "MACOSX_DEPLOYMENT_TARGET=12.3" >> "$GITHUB_ENV"
+
+      - name: Resolve pinned Flutter dependencies
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
+      - uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2
+        with:
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          vcpkgDirectory: ${{ runner.os == 'Windows' && 'C:\vcpkg' || format('{0}/vcpkg', github.workspace) }}
+          doNotCache: true
+
+      - uses: ./.github/actions/vcpkg-cache-restore
+        id: vcpkg-cache
+        with:
+          name: ${{ matrix.triplet }}
+
+      - name: Compile native dependencies
+        shell: bash
+        env:
+          VCPKG_BINARY_SOURCES: ${{ steps.vcpkg-cache.outputs.binary-sources }}
+        run: |
+          "$VCPKG_ROOT/vcpkg" install --triplet ${{ matrix.triplet }} --x-install-root="$VCPKG_ROOT/installed"
+
+      - uses: ./.github/actions/vcpkg-cache-save
+        with:
+          name: ${{ matrix.triplet }}
+
+      - name: Build and smoke-test Windows x64
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec --vram
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Move-Item flutter/build/windows/x64/runner/Release rustdesk
+          $version = (& .\rustdesk\rustdesk.exe --version | Out-String).Trim()
+          if ($LASTEXITCODE -or $version -ne $env:VERSION) { throw "Unexpected client version '$version'" }
+
+      - name: Package portable Windows executable
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          sed -i '/dpiAware/d' res/manifest.xml
+          resource=$(find flutter/build/windows/x64 -name Runner.res -print -quit)
+          if [[ -n "$resource" ]]; then cp "$resource" libs/portable/Runner.res; fi
+          (cd libs/portable && python3 -m pip install -r requirements.txt && python3 generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/rustdesk.exe)
+          cp target/release/rustdesk-portable-packer.exe "$PACKAGE"
+          sha256sum "$PACKAGE" > "$PACKAGE.sha256"
+
+      - name: Build, sign locally and smoke-test macOS arm64
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          ./build.py --flutter --hwcodec --unix-file-copy-paste --screencapturekit
+          mkdir dmg
+          app=dmg/RustDesk.app
+          ditto flutter/build/macos/Build/Products/Release/RustDesk.app "$app"
+          bash .github/scripts/sign-macos-app.sh "$app" - flutter/macos/Runner/Release.entitlements
+          test "$("$app/Contents/MacOS/RustDesk" --version)" = "$VERSION"
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname RustStream -srcfolder dmg -format UDZO "$PACKAGE"
+          hdiutil verify "$PACKAGE"
+          shasum -a 256 "$PACKAGE" > "$PACKAGE.sha256"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: RustStream-${{ matrix.platform }}
+          path: |
+            ${{ env.PACKAGE }}
+            ${{ env.PACKAGE }}.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
