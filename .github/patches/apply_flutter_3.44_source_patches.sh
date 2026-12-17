@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Applies the Flutter 3.44-only source/pubspec changes on the fly, in CI only.
+# Applies the Flutter 3.44-only source/pubspec changes in the build directory.
 #
 # Windows arm64 needs Flutter >= 3.44 (the first stable release shipping an arm64 Dart SDK +
 # engine), and macOS arm64 builds with 3.44 for its NSTextInputContext crash fix
@@ -14,9 +14,8 @@
 # (https://github.com/rustdesk/rustdesk/issues/17143). DialogTextField keeps 3.24's desktop
 # behavior; 3.24 has no selectAllOnFocus parameter, hence the patch.
 #
-# Used by the arm64 builds and the Linux riscv64 build (flutter-build.yml) and their shared bridge
-# artifact (bridge.yml) so they share an identical 3.44 source state -- the generated
-# *.freezed.dart must compile against the same Flutter/freezed version those builds resolve.
+# Apply the same patches for the 3.44 bridge and the application so the generated
+# *.freezed.dart uses the same Flutter/freezed version as the desktop build.
 #
 # Remove this script (and commit the changes) once upstream bumps Flutter across the board.
 #

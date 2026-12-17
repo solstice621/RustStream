@@ -59,22 +59,14 @@ CPAL 麦克风采集
 
 > 上游基线为 [RustDesk 1.5.5](https://github.com/rustdesk/rustdesk/releases/tag/1.5.5)。勾选表示已完成该项代码或配置，双端打包和真机验收单独记录。
 
-### Phase 0：仓库初始化与精简双端 CI 打包（基线建立）
-**目标**：不改业务代码，先跑通 Windows + macOS 的自动化云端打包，拿到可互连的基线安装包。
+### Phase 0 仓库初始化与双端本地构建
 
-**任务清单**：
 - [x] 从 `rustdesk/rustdesk` 创建公开 Fork `solstice621/RustStream`，从 `1.5.5` 切出 `feat/live-mode`。
-- [x] 参考 `.github/workflows/flutter-build.yml` 新建精简 workflow `.github/workflows/live-build.yml`：
-  - 保留 `generate-bridge` Job；
-  - 保留 `windows-2022`（仅 x64 Flutter）；
-  - 使用 `macos-15`（Apple Silicon，开启 `--screencapturekit`，Intel 按需补充）。基线使用的 `macos-26` 曾因构建机容量不足超时；
-  - 仅生成 Windows x64 便携包和 Apple Silicon DMG，附带 SHA-256 校验文件。
-- [x] 配置 vcpkg / Cargo / Flutter 缓存，缩短二次构建耗时。
-- [ ] 确认本地开发环境（如果要在本地调试）：安装与 CI 一致的 Rust 版本（macOS 需满足 `cidre` 最低 Rust 版本要求）及 Flutter 版本。
-
-**验收标准（DoD）**：
-- GitHub Actions 绿色通过并产出 Windows 安装包/可执行文件与 macOS `.dmg`；
-- 两台设备安装后，输入 ID + 一次性密码可建立 **P2P 绿色直连**，原版画面、声音、文字和语音通话均正常。
+- [x] 移除上游及 RustStream 的自动化构建、测试和发布工作流，禁用仓库的 GitHub Actions。
+- [ ] 按 [本地构建与验证](README.md#本地构建与验证) 准备两端的 Rust、Flutter、vcpkg 和桥接文件。
+- [ ] 在 Windows x64 本地编译 Flutter 客户端，验证启动和便携打包。
+- [ ] 在 Apple Silicon 本地编译启用 ScreenCaptureKit 的 Flutter 客户端，验证启动和 DMG 打包。
+- [ ] 用两台设备验证 ID 和一次性密码登录、P2P 直连、画面、声音、文字和语音通话。
 
 ---
 
@@ -107,7 +99,7 @@ CPAL 麦克风采集
 **目标**：把高频直播操作做到 1 次点击或 1 个快捷键即可完成，交互接近专业协作/直播软件。
 
 **核心切入点**：
-- `src/flutter_ffi.rs`（暴露本地开关麦、权限切换、权限自检接口，改完重跑 `generate-bridge`）
+- `src/flutter_ffi.rs`（暴露本地开关麦、权限切换、权限自检接口，改完后在本地更新桥接代码）
 - `flutter/lib/desktop/` 下连接管理器（主播端悬浮控制窗）与远程会话页（观众端工具栏与聊天组件）
 
 **任务清单**：

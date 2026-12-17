@@ -122,65 +122,19 @@ export VCPKG_ROOT="${HOME}/vcpkg"
 # as root via `Builds.sudo` F-Droid metadata directive:
 # https://gitlab.com/fdroid/fdroiddata/-/merge_requests/15343#note_1988918695
 
+# Local toolchain versions shared by both F-Droid build steps.
+FLUTTER_VERSION="3.24.5"
+NDK_VERSION="r28c"
+CARGO_NDK_VERSION="3.1.2"
+CARGO_EXPAND_VERSION="1.0.95"
+FLUTTER_BRIDGE_VERSION="3.22.3"
+FLUTTER_RUST_BRIDGE_VERSION="1.80.1"
+RUST_VERSION="1.75"
+VCPKG_COMMIT_ID="9e593bb18ea69cc5095e012465dcd675a822ed0d"
+
 case "${BUILDSTEP}" in
 prebuild)
 	# prebuild: patch sources and do other stuff before the build
-
-	#
-	# Extract required versions for NDK, Rust, Flutter from
-	# '.github/workflows/flutter-build.yml'
-	#
-
-	CARGO_NDK_VERSION="$(yq -r \
-		.env.CARGO_NDK_VERSION \
-		.github/workflows/flutter-build.yml)"
-
-	# Flutter used to compile main Rustdesk library
-
-	FLUTTER_VERSION="$(yq -r \
-		.env.ANDROID_FLUTTER_VERSION \
-		.github/workflows/flutter-build.yml)"
-
-	if [ -z "${FLUTTER_VERSION}" ]; then
-		FLUTTER_VERSION="$(yq -r \
-			.env.FLUTTER_VERSION \
-			.github/workflows/flutter-build.yml)"
-	fi
-
-	# Flutter used to compile Flutter<->Rust bridge files
-
-	CARGO_EXPAND_VERSION="$(yq -r \
-		.env.CARGO_EXPAND_VERSION \
-		.github/workflows/bridge.yml)"
-
-	FLUTTER_BRIDGE_VERSION="$(yq -r \
-		'.jobs.generate_bridge.strategy.matrix.job[] | select(.["artifact-name"] == "bridge-artifact") | .["flutter-version"]' \
-		.github/workflows/bridge.yml)"
-
-	FLUTTER_RUST_BRIDGE_VERSION="$(yq -r \
-		.env.FLUTTER_RUST_BRIDGE_VERSION \
-		.github/workflows/bridge.yml)"
-
-	NDK_VERSION="$(yq -r \
-		.env.NDK_VERSION \
-		.github/workflows/flutter-build.yml)"
-
-	RUST_VERSION="$(yq -r \
-		.env.RUST_VERSION \
-		.github/workflows/flutter-build.yml)"
-
-	VCPKG_COMMIT_ID="$(yq -r \
-		.env.VCPKG_COMMIT_ID \
-		.github/workflows/flutter-build.yml)"
-
-	if [ -z "${CARGO_NDK_VERSION}" ] || [ -z "${FLUTTER_VERSION}" ] ||
-		[ -z "${FLUTTER_BRIDGE_VERSION}" ] ||
-		[ -z "${FLUTTER_RUST_BRIDGE_VERSION}" ] ||
-		[ -z "${NDK_VERSION}" ] || [ -z "${RUST_VERSION}" ] ||
-		[ -z "${VCPKG_COMMIT_ID}" ]; then
-		echo "ERROR: Can not identify all required versions!" >&2
-		exit 1
-	fi
 
 	# Map NDK version to revision
 	NDK_VERSION="$(curl https://gitlab.com/fdroid/android-sdk-transparency-log/-/raw/master/signed/checksums.json |
@@ -406,27 +360,6 @@ build)
 	# build: perform actual build of APK file
 
 	set -e
-
-	#
-	# Extract required versions for NDK, Rust, Flutter from
-	# '.github/workflows/flutter-build.yml'
-	#
-
-	# Flutter used to compile main Rustdesk library
-
-	FLUTTER_VERSION="$(yq -r \
-		.env.ANDROID_FLUTTER_VERSION \
-		.github/workflows/flutter-build.yml)"
-
-	if [ -z "${FLUTTER_VERSION}" ]; then
-		FLUTTER_VERSION="$(yq -r \
-			.env.FLUTTER_VERSION \
-			.github/workflows/flutter-build.yml)"
-	fi
-
-	NDK_VERSION="$(yq -r \
-		.env.NDK_VERSION \
-		.github/workflows/flutter-build.yml)"
 
 	# Map NDK version to revision
 	NDK_VERSION="$(curl https://gitlab.com/fdroid/android-sdk-transparency-log/-/raw/master/signed/checksums.json |

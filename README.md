@@ -11,16 +11,18 @@ RustStream 是基于 [RustDesk 1.5.5](https://github.com/rustdesk/rustdesk/tree/
 
 **测试范围**　当前客户端沿用 RustDesk 的应用标识、配置和服务名。请使用独立测试环境，避免覆盖已有安装。原有语音通话会切换采集设备，多人会话尚未隔离麦克风音频。请先做双人测试。
 
-## 构建与验证
+## 本地构建与验证
 
-[桌面构建记录](https://github.com/solstice621/RustStream/actions?query=branch%3Afeat%2Flive-mode) 提供按提交区分的测试包。选择成功的运行，下载 `RustStream-windows-x64` 或 `RustStream-macos-arm64`，解压后按附带的 SHA-256 文件核对。Windows 提供便携版，macOS 提供临时签名、未经公证的 DMG。运行记录中的 bridge 文件仅供编译使用。
+RustStream 在 Windows 和 macOS 上分别编译与测试。先运行 `git submodule update --init --recursive`，按 `vcpkg.json` 准备原生依赖。下表列出 `build.py` 的编译参数。Windows 的 `--skip-portable-pack` 会跳过打包，生成可运行的程序目录。
 
 | 平台 | Rust | Flutter | 构建选项 |
 | --- | --- | --- | --- |
 | Windows x64 | 1.75 | 3.24.5 | `--portable --flutter --skip-portable-pack --hwcodec --vram` |
 | macOS arm64 | 1.81 | 3.44.9 | `--flutter --hwcodec --unix-file-copy-paste --screencapturekit` |
 
-源码检出后运行 `git submodule update --init --recursive`。完整的桥接、依赖准备、编译和验收步骤见 [live-build.yml](.github/workflows/live-build.yml)。构建完成后还需按 [实施计划](PLAN.md) 第 5 节验证 Windows 和 Mac 互连、声音、授权与重连行为。
+编译前需在本地准备 Flutter Rust Bridge 生成文件，工具版本为 `flutter_rust_bridge_codegen 1.80.1` 和 `cargo-expand 1.0.95`。Windows 基线使用 Flutter 3.22.3 生成桥接代码，应用本身使用 3.24.5。macOS 的桥接和应用使用同一套 Flutter 3.44.9 源码补丁，见 [补丁目录](.github/patches)。生成文件不随 Git 提交。
+
+完成环境准备后，用表中的参数运行 `python3 build.py`。在相同命令后追加 `--print-features` 可获取对应的 Cargo 特性，供 `cargo test --locked --release --lib --features "<特性列表>" live_mode` 使用。双机互连、声音、授权与重连验收见 [实施计划](PLAN.md) 第 5 节。
 
 ## 上游 RustDesk 文档
 
@@ -66,7 +68,7 @@ RustDesk welcomes contribution from everyone. See [CONTRIBUTING.md](docs/CONTRIB
 
 ## Dependencies
 
-Desktop versions use Flutter or Sciter (deprecated) for GUI. This tutorial is for Sciter only, since it is easier and more friendly to start. Check out our [CI](https://github.com/rustdesk/rustdesk/blob/master/.github/workflows/flutter-build.yml) for building the Flutter version.
+Desktop versions use Flutter or Sciter (deprecated) for GUI. This tutorial is for Sciter only, since it is easier and more friendly to start.
 
 Please download Sciter dynamic library yourself.
 
