@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/widgets/audio_input.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/desktop/widgets/live_control.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:flutter_hbb/models/cm_file_model.dart';
@@ -666,6 +667,10 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
     final canModifyPermission =
         bind.mainGetBuildinOption(key: kOptionEnablePermChangeInAcceptWindow) !=
             'N';
+    final live = (isWindows || isMacOS) &&
+        client.type_() == ClientType.remote &&
+        client.authorized &&
+        mainGetBoolOptionSync(kOptionLiveModeDefault);
     return Container(
       width: double.infinity,
       height: 160.0,
@@ -686,11 +691,30 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Text(
-            translate("Permissions"),
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            textAlign: TextAlign.center,
-          ).marginOnly(left: 4.0, bottom: 8.0),
+          if (live)
+            LiveHostControl(
+              granted: client.keyboard,
+              translate: translate,
+              onChanged: canModifyPermission
+                  ? (enabled) => checkClickTime(client.id, () {
+                        if (!mounted ||
+                            client.disconnected ||
+                            !client.authorized) {
+                          return;
+                        }
+                        bind.cmSwitchPermission(
+                            connId: client.id,
+                            name: 'keyboard',
+                            enabled: enabled);
+                      })
+                  : null,
+            )
+          else
+            Text(
+              translate("Permissions"),
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              textAlign: TextAlign.center,
+            ).marginOnly(left: 4.0, bottom: 8.0),
           Expanded(
             child: GridView.count(
               crossAxisCount: crossAxisCount,
@@ -731,21 +755,22 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
                       ),
                     ]
                   : [
-                      buildPermissionIcon(
-                        client.keyboard,
-                        Icons.keyboard,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "keyboard",
-                              enabled: enabled);
-                          setState(() {
-                            client.keyboard = enabled;
-                          });
-                        },
-                        translate('Enable keyboard/mouse'),
-                        canModify: canModifyPermission,
-                      ),
+                      if (!live)
+                        buildPermissionIcon(
+                          client.keyboard,
+                          Icons.keyboard,
+                          (enabled) {
+                            bind.cmSwitchPermission(
+                                connId: client.id,
+                                name: "keyboard",
+                                enabled: enabled);
+                            setState(() {
+                              client.keyboard = enabled;
+                            });
+                          },
+                          translate('Enable keyboard/mouse'),
+                          canModify: canModifyPermission,
+                        ),
                       buildPermissionIcon(
                         client.clipboard,
                         Icons.assignment_rounded,

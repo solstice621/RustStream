@@ -834,5 +834,10 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable Unicode input", "Unicode ઇનપુટ સક્ષમ કરો"),
         ("unicode-input-tip", "KeePassXC Auto-Type જેવા સાધનો દ્વારા મોકલાયેલ Unicode લખાણ કૅપ્ચર કરો. ઇનપુટ સ્રોત 1 જરૂરી છે."),
         ("Remote terminal access requires an active desktop session", "ટર્મિનલને રિમોટ રીતે ઍક્સેસ કરવા માટે સક્રિય ડેસ્કટોપ સત્ર જરૂરી છે"),
+        ("View only", ""),
+        ("Control granted", ""),
+        ("Request control", ""),
+        ("Please allow me to control the keyboard and mouse.", ""),
+        ("Control requested", ""),
     ].iter().cloned().collect();
 }

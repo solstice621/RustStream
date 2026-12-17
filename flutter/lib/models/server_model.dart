@@ -542,6 +542,11 @@ class ServerModel with ChangeNotifier {
           _clients.add(client);
         } else {
           if (_clients[index].authorized) {
+            if ((isWindows || isMacOS) &&
+                client.type_() == ClientType.remote &&
+                mainGetBoolOptionSync(kOptionLiveModeDefault)) {
+              _clients[index].keyboard = client.keyboard;
+            }
             _clients[index].privacyMode = client.privacyMode;
             notifyListeners();
             return;

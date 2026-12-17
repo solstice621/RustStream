@@ -23,6 +23,7 @@ import '../../models/platform_model.dart';
 import '../../common/shared_state.dart';
 import './popup_menu.dart';
 import './kb_layout_type_chooser.dart';
+import './live_control.dart';
 import 'package:flutter_hbb/utils/scale.dart';
 import 'package:flutter_hbb/common/widgets/custom_scale_base.dart';
 
@@ -843,6 +844,29 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
         ffi: widget.ffi,
         state: widget.state,
         setFullscreen: _setFullscreen,
+      ));
+    }
+    if (!isWeb &&
+        (isWindows || isMacOS) &&
+        widget.ffi.connType == ConnType.defaultConn &&
+        bind.mainGetBuildinOption(key: kOptionHideToolbarKeyboardSettings) !=
+            'Y' &&
+        mainGetBoolOptionSync(kOptionLiveModeDefault)) {
+      toolbarItems.add(Selector<FfiModel, (bool?, bool)>(
+        selector: (_, model) => (model.permissions['keyboard'], model.viewOnly),
+        builder: (_, state, __) => LiveViewerControl(
+          hostGranted: state.$1,
+          localViewOnly: state.$2,
+          horizontal: isHorizontal,
+          translate: translate,
+          onRequest: () async {
+            await bind.sessionSendChat(
+                sessionId: widget.ffi.sessionId,
+                text: translate(
+                    'Please allow me to control the keyboard and mouse.'));
+            if (mounted) showToast(translate('Control requested'));
+          },
+        ),
       ));
     }
     // Do not show keyboard for camera connection type.
