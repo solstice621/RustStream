@@ -27,16 +27,16 @@ RustStream 在 Windows 和 macOS 上分别编译与测试。先运行 `git submo
 
 编译前需在本地准备 Flutter Rust Bridge 生成文件，工具版本为 `flutter_rust_bridge_codegen 1.80.1` 和 `cargo-expand 1.0.95`。Windows 基线使用 Flutter 3.22.3 生成桥接代码，应用本身使用 3.24.5。macOS 的桥接和应用使用同一套 Flutter 3.44.9 源码补丁，见 [补丁目录](.github/patches)。生成文件不随 Git 提交。
 
-在 Mac 上用独立的构建副本运行以下命令。补丁会修改该副本的 Flutter 源码和依赖锁文件，支持 macOS 自带的 `sed`，重复运行会检查现有补丁。仓库保留 Windows 所用的未打补丁版本。
+在 Mac 上用独立的构建副本运行以下命令。脚本应用 Flutter 3.44 补丁，统一将该副本的 Rust、CocoaPods 和 Xcode 部署目标设为 macOS 12.3，并仅在本项目中使用 CocoaPods。脚本支持 macOS 自带的 `sed`，可重复运行。仓库保留 Windows 所用的未打补丁版本。
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 xcodebuild -version
-bash .github/patches/apply_flutter_3.44_source_patches.sh
-cd flutter
+export MACOSX_DEPLOYMENT_TARGET=12.3
+python3 .github/patches/prepare_macos_live.py
 flutter precache --macos
-flutter pub get --enforce-lockfile
-(cd macos && pod install)
+(cd flutter && flutter pub get --enforce-lockfile)
+(cd flutter/macos && pod install)
 ```
 
 完成环境准备后，用表中的参数运行 `python3 build.py`。在相同命令后追加 `--print-features` 可获取对应的 Cargo 特性，供 `cargo test --locked --release --lib --features "<特性列表>" live_mode` 使用。双机互连、声音、授权与重连验收见 [实施计划](PLAN.md) 第 5 节。
