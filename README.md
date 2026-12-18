@@ -27,6 +27,18 @@ RustStream 在 Windows 和 macOS 上分别编译与测试。先运行 `git submo
 
 编译前需在本地准备 Flutter Rust Bridge 生成文件，工具版本为 `flutter_rust_bridge_codegen 1.80.1` 和 `cargo-expand 1.0.95`。Windows 基线使用 Flutter 3.22.3 生成桥接代码，应用本身使用 3.24.5。macOS 的桥接和应用使用同一套 Flutter 3.44.9 源码补丁，见 [补丁目录](.github/patches)。生成文件不随 Git 提交。
 
+在 Mac 上用独立的构建副本运行以下命令。补丁会修改该副本的 Flutter 源码和依赖锁文件，支持 macOS 自带的 `sed`，重复运行会检查现有补丁。仓库保留 Windows 所用的未打补丁版本。
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+xcodebuild -version
+bash .github/patches/apply_flutter_3.44_source_patches.sh
+cd flutter
+flutter precache --macos
+flutter pub get --enforce-lockfile
+(cd macos && pod install)
+```
+
 完成环境准备后，用表中的参数运行 `python3 build.py`。在相同命令后追加 `--print-features` 可获取对应的 Cargo 特性，供 `cargo test --locked --release --lib --features "<特性列表>" live_mode` 使用。双机互连、声音、授权与重连验收见 [实施计划](PLAN.md) 第 5 节。
 
 在准备好对应版本依赖的 `flutter/` 目录运行 `flutter test --no-pub test/live_control_test.dart test/live_chat_test.dart test/live_mac_permissions_test.dart`，可以独立检查控屏、聊天侧栏和权限卡片，无需构建桌面应用或生成原生桥接文件。

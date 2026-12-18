@@ -21,8 +21,7 @@
 #
 # Run from the repository root. sed is used (not a git-apply patch) because the checked-out
 # sources are CRLF on the windows-11-arm runner; the substitutions below are anchor-free and
-# therefore CRLF-safe. The calls are GNU sed (`sed -i` without a suffix); the macOS arm64 job
-# puts GNU sed first on PATH because BSD sed rejects them.
+# therefore CRLF-safe.
 #
 # flutter_3.44_pubspec.lock.diff is a diff against flutter/pubspec.lock holding the entries that
 # resolve differently under Flutter 3.44 with the bumps below: mostly packages the Flutter SDK
@@ -160,26 +159,32 @@ if ! is_unpatched_state; then
   exit 1
 fi
 
+# BSD sed needs a separate empty backup suffix. GNU sed accepts -i alone.
+sed_in_place=(-i)
+if [[ "$(uname -s)" == Darwin ]] && ! sed --version >/dev/null 2>&1; then
+  sed_in_place+=('')
+fi
+
 # The 3.44 lock entries (see the header), first so a diff that no longer fits stops the script
 # before any source is touched. Both sides go in as LF, whatever the checkout made them.
-sed -i 's/\r$//' flutter/pubspec.lock
+sed "${sed_in_place[@]}" 's/\r$//' flutter/pubspec.lock
 sed 's/\r$//' .github/patches/flutter_3.44_pubspec.lock.diff | git apply
 # ThemeData API renames (Flutter 3.27+):
-sed -i 's/dialogTheme: DialogTheme(/dialogTheme: DialogThemeData(/g' flutter/lib/common.dart
-sed -i 's/tabBarTheme: const TabBarTheme(/tabBarTheme: const TabBarThemeData(/g' flutter/lib/common.dart
-sed -i '/static ThemeData lightTheme = ThemeData(/,/static ThemeData darkTheme = ThemeData(/s/dialogTheme: DialogThemeData(/dialogTheme: DialogThemeData(\
+sed "${sed_in_place[@]}" 's/dialogTheme: DialogTheme(/dialogTheme: DialogThemeData(/g' flutter/lib/common.dart
+sed "${sed_in_place[@]}" 's/tabBarTheme: const TabBarTheme(/tabBarTheme: const TabBarThemeData(/g' flutter/lib/common.dart
+sed "${sed_in_place[@]}" '/static ThemeData lightTheme = ThemeData(/,/static ThemeData darkTheme = ThemeData(/s/dialogTheme: DialogThemeData(/dialogTheme: DialogThemeData(\
       backgroundColor: Colors.white,/' flutter/lib/common.dart
-sed -i '/static ThemeData darkTheme = ThemeData(/,/scrollbarTheme: scrollbarThemeDark,/s/dialogTheme: DialogThemeData(/dialogTheme: DialogThemeData(\
+sed "${sed_in_place[@]}" '/static ThemeData darkTheme = ThemeData(/,/scrollbarTheme: scrollbarThemeDark,/s/dialogTheme: DialogThemeData(/dialogTheme: DialogThemeData(\
       backgroundColor: Color(0xFF18191E),/' flutter/lib/common.dart
 # Dependency bumps required by the newer Dart/Flutter:
-sed -i 's/extended_text: 14.0.0/extended_text: 15.0.2/' flutter/pubspec.yaml
-sed -i 's/google_fonts: \^6.2.1/google_fonts: ^8.1.0/' flutter/pubspec.yaml
+sed "${sed_in_place[@]}" 's/extended_text: 14.0.0/extended_text: 15.0.2/' flutter/pubspec.yaml
+sed "${sed_in_place[@]}" 's/google_fonts: \^6.2.1/google_fonts: ^8.1.0/' flutter/pubspec.yaml
 # DialogTextField keeps the caret when a desktop field regains focus (see the header):
-sed -i 's/inputFormatters: inputFormatters,/inputFormatters: inputFormatters,\
+sed "${sed_in_place[@]}" 's/inputFormatters: inputFormatters,/inputFormatters: inputFormatters,\
                 selectAllOnFocus: isDesktop ? false : null,/' flutter/lib/common/widgets/dialog.dart
 # Refreshing suggestions rewrites the remote ID and invalidates its selection.
 # Flutter 3.44 then applies the focus selection policy even while the field stays focused.
-sed -i 's/controller: fieldTextEditingController,/controller: fieldTextEditingController,\
+sed "${sed_in_place[@]}" 's/controller: fieldTextEditingController,/controller: fieldTextEditingController,\
                           selectAllOnFocus: isDesktop ? false : null,/' "$CONNECTION_PAGE"
 
 # Fail loudly if any expected substitution did not produce the complete state.
