@@ -7145,6 +7145,7 @@ dependencies = [
  "ringbuf",
  "rubato",
  "rust-pulsectl",
+ "rustfft",
  "samplerate",
  "sciter-rs",
  "scrap",

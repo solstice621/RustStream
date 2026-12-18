@@ -884,5 +884,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Microphone noise suppression", ""),
         ("Reduce background noise from your microphone only", ""),
         ("Connecting voice chat", ""),
+        ("Speaker echo cancellation", ""),
+        ("Reduce speaker sound picked up by your microphone", ""),
    ].iter().cloned().collect();
 }

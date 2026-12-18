@@ -71,6 +71,8 @@ impl AudioPlaybackStatus {
 }
 
 pub(super) struct AudioPlaybackWriter {
+    #[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
+    echo: Option<crate::live_voice::echo::RenderTap>,
     audio_buffer: std::sync::Arc<std::sync::Mutex<ringbuf::HeapRb<f32>>>,
     discontinuity_generation: std::sync::Arc<AtomicUsize>,
     observed_discontinuity_generation: usize,
@@ -90,6 +92,8 @@ impl AudioPlaybackWriter {
         let buffer_capacity = audio_buffer.lock().unwrap().capacity();
         let observed_discontinuity_generation = discontinuity_generation.load(Ordering::Relaxed);
         Ok(Self {
+            #[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
+            echo: crate::live_voice::echo::RenderTap::new(config.sample_rate, false),
             audio_buffer,
             discontinuity_generation,
             observed_discontinuity_generation,
@@ -150,6 +154,10 @@ impl AudioPlaybackWriter {
             };
             match self.recovery.process_frame(input) {
                 Ok(recovered) => {
+                    #[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
+                    if let Some(tap) = &mut self.echo {
+                        tap.push(recovered);
+                    }
                     for (output, sample) in output_frame.iter_mut().zip(recovered) {
                         *output = T::from_sample(*sample);
                     }

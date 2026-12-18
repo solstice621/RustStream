@@ -14,13 +14,15 @@ RustStream 是基于 [RustDesk 1.5.5](https://github.com/rustdesk/rustdesk/tree/
 8. 双方都使用新版 Windows 或 macOS 客户端并开启直播模式时，语音随直播连接建立，默认双方静音。主播在连接管理器中选择观众，观众在观看工具栏中操作。按 `⌘ ⇧ M`（Mac）或 `Ctrl + Shift + M`（Windows）切换当前窗口的麦克风。首次开麦需要麦克风权限，使用系统默认输入设备。切换标签不会自动静音。断开、关闭音频权限或重新接入后要重新开麦。
 9. 点麦克风旁的声波按钮切换降噪，或前往「常规 → 音频输入设备 → 麦克风降噪」。绿色表示开启，初始开启。该选项保存在本机，使用 RNNoise 处理本机麦克风，不处理游戏和电影声音。
 
+10. 「常规 → 音频输入设备 → 外放回声消除」默认开启，独立于 RNNoise。外放时两端都建议开启，首次播放和音频设备切换后需短暂适应。佩戴耳机时可关掉，减少约 30 ms 麦克风等待时间。切换不会挂断语音或自动开麦。
+
 Mac 主播可在首页「直播权限」查看录屏与系统录音、麦克风和辅助功能。点具体项目才会请求授权或打开对应的系统设置，返回应用时自动复查。只分享画面和系统声时可以保留麦克风和辅助功能关闭，语音聊天和授权控屏时再按需开启。首页右上角的「更多工具」保留原有设备列表、连接历史和其他连接方式。
 
 **从早期测试包升级**　新版桌面客户端使用独立的 RustStream 应用名、配置目录和服务名，macOS 应用标识为 `io.github.solstice621.ruststream`。应用文件名为 `RustStream.app` 和 `RustStream.exe`，深链使用 `ruststream://`。先退出旧客户端，避免同时运行两个服务。旧版配置和凭据不自动迁移，首次启动请核对房间号、连接策略和系统授权。使用自建服务器的用户需要重新配置服务器。
 
 **设置**　点击直播间右上角齿轮进入「直播偏好」。常规页提供浅色、深色和跟随系统三种主题预览。安全与网络页沿用原有解锁校验，系统或管理员锁定的选项无法在界面中改写。窄窗口下侧栏收成图标，悬停可查看名称。关于页保留上游开源归属与许可。
 
-**语音兼容性**　建议先用两台新版客户端配合耳机测试。macOS 13 及以上通过 ScreenCaptureKit 排除本进程播放声。Windows 系统回录仍可能带回对方语音，尚未实现外放回声消除。新语音按连接发送，主播要分别为每位观众开麦。旧客户端仍用手动语音通话，可能切换共享音源，避免与新版多人语音混用。
+**语音兼容性**　建议先用两台新版客户端配合耳机测试。macOS 13 及以上通过 ScreenCaptureKit 排除本进程播放声。Windows 从系统回录中估计并减去与本机播放相关的居中人声，独立于麦克风回声消除。音箱音量过高、严重混响或不同音频设备的时钟漂移仍可能造成残余回声。新语音按连接发送，主播要分别为每位观众开麦。旧客户端仍用手动语音通话，可能切换共享音源，避免与新版多人语音混用。
 
 ## 本地构建与验证
 
@@ -32,6 +34,8 @@ RustStream 在 Windows 和 macOS 上分别编译与测试。先运行 `git submo
 | macOS arm64 | 1.81 | 3.44.9 | `--flutter --hwcodec --unix-file-copy-paste --screencapturekit` |
 
 编译前需在本地准备 Flutter Rust Bridge 生成文件，工具版本为 `flutter_rust_bridge_codegen 1.80.1` 和 `cargo-expand 1.0.95`。Windows 基线使用 Flutter 3.22.3 生成桥接代码，应用本身使用 3.24.5。macOS 的桥接和应用使用同一套 Flutter 3.44.9 源码补丁，见 [补丁目录](.github/patches)。生成文件不随 Git 提交。
+
+Windows x64 可以在包含上述桥接文件和子模块的源码目录执行 `python .github/scripts/build-windows-live.py`。需要 64 位 Python 3.10+、Git、Rustup、LLVM x64、Visual Studio 2022 的 C++ 桌面开发工作负载及 Windows SDK，并允许 Flutter 创建插件符号链接。脚本会联网准备固定版本的 Flutter、vcpkg、Rust 工具链和原生依赖，工具目录位于源码目录旁。构建后会检查四个主程序文件的 PE 架构、运行时资源与 `--version`，生成 `dist/RustStream-AEC-windows-x64.zip` 和 SHA-256 校验文件。将运行包完整解压后打开 `RustStream.exe`，不要只复制 EXE。
 
 在 Mac 上用独立的构建副本运行以下命令。脚本应用 Flutter 3.44 补丁，统一将该副本的 Rust、CocoaPods 和 Xcode 部署目标设为 macOS 12.3，并仅在本项目中使用 CocoaPods。脚本支持 macOS 自带的 `sed`，可重复运行。仓库保留 Windows 所用的未打补丁版本。
 
@@ -72,7 +76,7 @@ xcrun clang -fobjc-arc -mmacosx-version-min=13 src/platform/live_audio_test.m \
 )
 ```
 
-在准备好对应版本依赖的 `flutter/` 目录运行 `flutter test --no-pub test/live_studio_test.dart test/live_control_test.dart test/live_chat_test.dart test/live_mac_permissions_test.dart test/stream_settings_test.dart`，可以独立检查直播首页、控屏、聊天侧栏、权限卡片和设置组件，无需构建桌面应用或生成原生桥接文件。
+在准备好对应版本依赖的 `flutter/` 目录运行 `flutter test --no-pub test/live_studio_test.dart test/live_voice_test.dart test/live_control_test.dart test/live_chat_test.dart test/live_mac_permissions_test.dart test/stream_settings_test.dart`，可以独立检查直播首页、控屏、聊天侧栏、权限卡片和设置组件，无需构建桌面应用或生成原生桥接文件。
 
 ## 上游 RustDesk 文档
 

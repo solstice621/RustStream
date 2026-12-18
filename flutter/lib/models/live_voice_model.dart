@@ -7,6 +7,8 @@ import '../desktop/widgets/live_voice.dart';
 import 'platform_model.dart';
 
 const _noiseKey = 'voice-noise-suppression';
+const _echoKey = 'voice-echo-cancellation';
+bool get voiceEchoEnabled => bind.mainGetOptionSync(key: _echoKey) != 'N';
 bool get voiceNoiseEnabled => bind.mainGetOptionSync(key: _noiseKey) != 'N';
 
 typedef VoiceCommand = Future<void> Function(String);
@@ -35,14 +37,17 @@ Future<void> toggleLiveMic(
     }
   }
   if (status() == current) {
-    await command(voiceNoiseEnabled ? 'open' : 'open-raw');
+    final mode = voiceNoiseEnabled ? 'open' : 'open-raw';
+    await command(voiceEchoEnabled ? mode : '$mode-no-aec');
   }
 }
 
 // A settings window and a remote window can have separate Flutter engines.
 // Observe the shared options cache while a live mic control is mounted.
 class VoiceNoisePreference extends StatefulWidget {
-  const VoiceNoisePreference({super.key, this.command, required this.builder});
+  const VoiceNoisePreference(
+      {super.key, this.command, this.echo = false, required this.builder});
+  final bool echo;
   final VoiceCommand? command;
   final Widget Function(bool, ValueChanged<bool>) builder;
 
@@ -52,15 +57,22 @@ class VoiceNoisePreference extends StatefulWidget {
 
 class _VoiceNoisePreferenceState extends State<VoiceNoisePreference> {
   late bool _enabled;
+  late bool _echo;
+  bool get _read => widget.echo ? voiceEchoEnabled : voiceNoiseEnabled;
   late Timer _timer;
   bool _saving = false;
 
   @override
   void initState() {
     super.initState();
-    _enabled = voiceNoiseEnabled;
+    _enabled = _read;
+    _echo = voiceEchoEnabled;
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!_saving) _apply(voiceNoiseEnabled);
+      if (!_saving) _apply(_read);
+      if (widget.command != null && _echo != voiceEchoEnabled) {
+        _echo = !_echo;
+        widget.command?.call(_echo ? 'echo-on' : 'echo-off');
+      }
     });
   }
 
@@ -75,9 +87,10 @@ class _VoiceNoisePreferenceState extends State<VoiceNoisePreference> {
     _saving = true;
     _apply(enabled);
     try {
-      await bind.mainSetOption(key: _noiseKey, value: enabled ? '' : 'N');
+      await bind.mainSetOption(
+          key: widget.echo ? _echoKey : _noiseKey, value: enabled ? '' : 'N');
     } catch (e) {
-      if (mounted) _apply(voiceNoiseEnabled);
+      if (mounted) _apply(_read);
       showToast(e.toString());
     } finally {
       _saving = false;

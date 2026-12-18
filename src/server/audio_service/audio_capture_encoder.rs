@@ -109,8 +109,20 @@ impl CaptureStatsReporter {
 pub(super) fn run_capture_encoder(context: CaptureEncoderContext, config: CaptureEncoderConfig) {
     let mut encoder = AudioEncoder::new(context.encoder);
     let mut state = CaptureEncoderState::new(config.sample_rate, config.encode_channel);
+    #[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
+    let mut system = config.loopback.then(|| crate::live_voice::echo::SystemAudio::new(
+        config.sample_rate, config.encode_channel as usize,
+    ));
     loop {
         while let Some(packet) = state.next_packet(&context.receiver) {
+            #[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
+            let packet = {
+                let mut packet = packet;
+                if let Some(system) = &mut system {
+                    system.process(&mut packet);
+                }
+                packet
+            };
             send_f32(&packet, &mut encoder, &context.service);
             context.receiver.recycle(packet);
         }

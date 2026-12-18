@@ -489,6 +489,7 @@ mod cpal_impl {
         #[cfg(all(target_os = "macos", feature = "flutter", feature = "screencapturekit"))]
         if crate::live_mode::enabled() && super::get_audio_input().is_empty() {
             let config = audio_capture_queue::CaptureEncoderConfig {
+                loopback: true,
                 sample_rate: 48000,
                 encode_channel: Stereo,
                 max_packet_samples: 960,
@@ -522,6 +523,8 @@ mod cpal_impl {
         let max_channels = config.channels().max(ch as u16);
         let (_, max_packet_samples) = capture_packet_layout(sample_rate, max_channels)?;
         let encoder_config = audio_capture_queue::CaptureEncoderConfig {
+            #[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
+            loopback: crate::live_mode::enabled() && super::get_audio_input().is_empty(),
             sample_rate,
             encode_channel: ch,
             max_packet_samples,

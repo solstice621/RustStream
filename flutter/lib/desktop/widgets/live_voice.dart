@@ -153,10 +153,12 @@ class LiveVoiceControls extends StatelessWidget {
 class VoiceNoiseSetting extends StatelessWidget {
   const VoiceNoiseSetting(
       {super.key,
+      this.echo = false,
       required this.enabled,
       required this.onChanged,
       required this.translate});
 
+  final bool echo;
   final bool enabled;
   final ValueChanged<bool> onChanged;
   final String Function(String) translate;
@@ -168,11 +170,16 @@ class VoiceNoiseSetting extends StatelessWidget {
         child: SwitchListTile(
           contentPadding: EdgeInsets.zero,
           activeColor: streamAccent,
-          title: Text('${translate('Microphone noise suppression')} · RNNoise',
+          title: Text(
+              echo
+                  ? translate('Speaker echo cancellation')
+                  : '${translate('Microphone noise suppression')} · RNNoise',
               style:
                   const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
           subtitle: Text(
-              translate('Reduce background noise from your microphone only'),
+              translate(echo
+                  ? 'Reduce speaker sound picked up by your microphone'
+                  : 'Reduce background noise from your microphone only'),
               style: TextStyle(
                   fontSize: 12,
                   color: Theme.of(context).brightness == Brightness.dark

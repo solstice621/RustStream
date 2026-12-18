@@ -131,6 +131,7 @@ where
 pub(super) fn run(
     sender: mpsc::Sender<(Instant, Vec<u8>)>,
     noise: Arc<AtomicBool>,
+    echo: Arc<AtomicBool>,
 ) -> ResultType<()> {
     if sender.is_closed() {
         return Ok(());
@@ -143,6 +144,9 @@ pub(super) fn run(
     let (tx, rx) = sync_channel(8);
     let mut encoder = Encoder::new(RATE, Channels::Mono, Application::Voip)?;
     let mut ns = MicNoiseSuppressor::new();
+    let mut aec = super::echo::Canceller::default();
+    // Allow delayed loopback callbacks to catch up with the input device.
+    let mut delayed = std::collections::VecDeque::with_capacity(4);
     if sender.is_closed() {
         return Ok(());
     }
@@ -160,12 +164,25 @@ pub(super) fn run(
     mic.play()?;
     let mut last = Instant::now();
     while !sender.is_closed() {
-        let pcm = match rx.recv_timeout(Duration::from_millis(40)) {
+        let mut pcm = match rx.recv_timeout(Duration::from_millis(40)) {
             Ok(pcm) => pcm,
             Err(RecvTimeoutError::Timeout) if last.elapsed() < Duration::from_secs(3) => continue,
             Err(e) => bail!("No microphone data: {e}"),
         };
         last = Instant::now();
+        if echo.load(Ordering::Relaxed) {
+            delayed.push_back(pcm);
+            if delayed.len() <= 3 {
+                continue;
+            }
+            if let Some(earlier) = delayed.pop_front() {
+                pcm = earlier;
+            }
+            aec.process(&mut pcm, false);
+        } else if !delayed.is_empty() {
+            delayed.clear();
+            aec = Default::default();
+        }
         let output = ns.process(&pcm, noise.load(Ordering::Relaxed));
         let data = encoder.encode_vec_float(&output, 1275)?;
         if sender.try_send((last, data)).is_err() {

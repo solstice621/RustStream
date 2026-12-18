@@ -15,6 +15,8 @@ use std::{
 
 #[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
 mod capture;
+#[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
+pub(crate) mod echo;
 
 pub(crate) const CAPABILITY: &str = "ruststream_voice_v1";
 // Opus code 3 with a frame count of zero cannot start a valid system audio packet.
@@ -51,6 +53,7 @@ pub(crate) struct LiveVoice {
     available: bool,
     input: Option<mpsc::Receiver<(Instant, Vec<u8>)>>,
     noise: Arc<AtomicBool>,
+    echo: Arc<AtomicBool>,
     player: Option<MediaSender>,
     status: &'static str,
 }
@@ -142,10 +145,13 @@ impl LiveVoice {
                 self.input = None;
                 self.status = "muted";
             }
+            "echo-on" | "echo-off" => self.echo.store(action == "echo-on", Ordering::Relaxed),
             "noise-on" | "noise-off" => self.noise.store(action == "noise-on", Ordering::Relaxed),
             #[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
-            "open" | "open-raw" if self.input.is_none() => {
-                self.noise = Arc::new(AtomicBool::new(action == "open"));
+            "open" | "open-raw" | "open-no-aec" | "open-raw-no-aec" if self.input.is_none() => {
+                self.noise = Arc::new(AtomicBool::new(!action.starts_with("open-raw")));
+                self.echo = Arc::new(AtomicBool::new(!action.ends_with("-no-aec")));
+                let echo = self.echo.clone();
                 let (tx, rx) = mpsc::channel(6);
                 self.input = Some(rx);
                 self.status = "starting";
@@ -154,7 +160,7 @@ impl LiveVoice {
                     std::thread::Builder::new()
                         .name("live-mic".into())
                         .spawn(move || {
-                            if let Err(e) = capture::run(tx, noise) {
+                            if let Err(e) = capture::run(tx, noise, echo) {
                                 log::warn!("Microphone stopped: {e}");
                             }
                         })
@@ -205,7 +211,11 @@ mod tests {
             let (tx, rx) = mpsc::channel(2);
             mic.input = Some(rx);
             tx.try_send((Instant::now(), vec![1])).unwrap();
+            mic.command("echo-on");
             mic.command("noise-off");
+            assert!(mic.echo.load(Ordering::Relaxed));
+            mic.command("echo-off");
+            assert!(!mic.echo.load(Ordering::Relaxed));
             assert!(!mic.noise.load(Ordering::Relaxed));
             mic.command("noise-on");
             assert!(mic.noise.load(Ordering::Relaxed));

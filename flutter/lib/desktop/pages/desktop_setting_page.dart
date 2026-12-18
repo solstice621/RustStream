@@ -918,6 +918,11 @@ class _GeneralState extends State<_General> {
             ),
         ]).marginOnly(left: _kContentHMargin),
         VoiceNoisePreference(
+          echo: true,
+          builder: (enabled, setEnabled) => VoiceNoiseSetting(
+              echo: true, enabled: enabled, onChanged: setEnabled, translate: translate),
+        ).marginOnly(left: _kContentHMargin),
+        VoiceNoisePreference(
           builder: (enabled, setEnabled) => VoiceNoiseSetting(
               enabled: enabled, onChanged: setEnabled, translate: translate),
         ).marginOnly(left: _kContentHMargin),

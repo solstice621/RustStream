@@ -67,6 +67,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Speaker echo cancellation is independent of the noise filter',
+      (tester) async {
+    bool echo = true;
+    bool noise = true;
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: SizedBox(
+                width: 300,
+                child: Column(children: [
+                  VoiceNoiseSetting(
+                      echo: true,
+                      enabled: echo,
+                      translate: (s) => s,
+                      onChanged: (value) => echo = value),
+                  VoiceNoiseSetting(
+                      enabled: noise,
+                      translate: (s) => s,
+                      onChanged: (value) => noise = value),
+                ])))));
+    await tester.tap(find.text('Speaker echo cancellation'));
+    expect(echo, isFalse);
+    expect(noise, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Audio setting switches only the microphone filter',
       (tester) async {
     bool? saved;
