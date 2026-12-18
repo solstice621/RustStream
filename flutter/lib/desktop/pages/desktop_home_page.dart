@@ -26,6 +26,8 @@ import 'package:window_size/window_size.dart' as window_size;
 import '../widgets/button.dart';
 import '../widgets/live_mac_permissions.dart';
 import '../widgets/live_studio.dart';
+import '../widgets/stream_art.dart';
+import '../widgets/stream_settings.dart';
 
 class DesktopHomePage extends StatefulWidget {
   const DesktopHomePage({Key? key, required this.tools}) : super(key: key);
@@ -70,10 +72,20 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     return _buildBlock(child: Obx(() {
       if (!DesktopTabPage.liveMode.value) return _classicHome(context, false);
       if (!widget.tools.value) return _studio();
-      return Column(children: [
-        Obx(() => buildHelpCards(stateGlobal.updateUrl.value, isMacOS)),
-        Expanded(child: buildRightPane(context)),
-      ]);
+      final theme = streamSettingsTheme(Theme.of(context));
+      return Theme(
+        data: theme,
+        child: Material(
+          color: theme.scaffoldBackgroundColor,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(children: [
+              Obx(() => buildHelpCards(stateGlobal.updateUrl.value, isMacOS)),
+              const Expanded(child: ConnectionPage(studio: true)),
+            ]),
+          ),
+        ),
+      );
     }));
   }
 
@@ -138,14 +150,22 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         bind.mainGetBuildinOption(key: kOptionHideHelpCards) != 'Y';
     final children = <Widget>[
       if (!isOutgoingOnly) buildPresetPasswordWarning(),
-      if (bind.isCustomClient())
+      if (bind.isCustomClient() && bind.mainGetAppNameSync() != 'RustStream')
         Align(
           alignment: Alignment.center,
           child: loadPowered(context),
         ),
       Align(
         alignment: Alignment.center,
-        child: loadLogo(),
+        child: bind.mainGetAppNameSync() == 'RustStream'
+            ? const Padding(
+                padding: EdgeInsets.symmetric(vertical: 18),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  StreamMark(size: 25),
+                  SizedBox(width: 7),
+                  Text('RustStream', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                ]))
+            : loadLogo(),
       ),
       buildTip(context),
       if (!isOutgoingOnly) buildIDBoard(context),

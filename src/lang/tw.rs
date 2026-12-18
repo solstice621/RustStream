@@ -864,5 +864,15 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Live mode", "直播模式"),
         ("Only share your password with people you trust.", "只向信任的人分享密碼"),
         ("Viewer access", "觀眾權限"),
+        ("Studio preferences", "直播偏好"),
+        ("Appearance, sound and recording", "外觀、聲音與錄製"),
+        ("Viewer access and sign-in", "觀眾權限與身分驗證"),
+        ("Servers, proxies and connections", "伺服器、代理與連線"),
+        ("Picture quality and playback", "畫質與觀看體驗"),
+        ("Account and profile", "帳號與個人資料"),
+        ("Incoming and outgoing print jobs", "接收與傳送列印工作"),
+        ("Build and open source licenses", "版本與開源授權"),
+        ("Private screen streaming", "私密螢幕直播"),
+        ("Source code", "原始碼"),
     ].iter().cloned().collect();
 }

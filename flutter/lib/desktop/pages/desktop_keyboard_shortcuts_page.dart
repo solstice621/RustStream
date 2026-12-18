@@ -21,6 +21,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../common.dart';
+import '../widgets/stream_settings.dart';
 import '../../common/widgets/keyboard_shortcuts/page_body.dart';
 
 class DesktopKeyboardShortcutsPage extends StatefulWidget {
@@ -37,30 +38,35 @@ class _DesktopKeyboardShortcutsPageState
 
   @override
   Widget build(BuildContext context) {
+    final theme = !isWeb && (isMacOS || isWindows)
+        ? streamSettingsTheme(Theme.of(context))
+        : Theme.of(context);
     final foregroundColor =
-        AppBarTheme.of(context).titleTextStyle?.color ?? Colors.white;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(translate('Keyboard shortcuts')),
-        actions: [
-          TextButton.icon(
-            style: TextButton.styleFrom(foregroundColor: foregroundColor),
-            onPressed: () =>
-                _bodyKey.currentState?.resetToDefaultsWithConfirm(),
-            icon: const Icon(Icons.restore),
-            label: Text(translate('Reset to defaults')),
-          ).marginOnly(right: 12),
-        ],
-      ),
-      body: KeyboardShortcutsPageBody(
-        key: _bodyKey,
-        compact: true,
-        // Desktop's General settings tab already exposes the Enable +
-        // Pass-through checkboxes (it's the only entry point to this page),
-        // so we hide the duplicates here. Mobile shells keep the default
-        // (true) because their entry tile doesn't carry the toggles.
-        showMasterToggles: false,
-      ),
-    );
+        theme.appBarTheme.titleTextStyle?.color ?? Colors.white;
+    return Theme(
+        data: theme,
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(translate('Keyboard shortcuts')),
+            actions: [
+              TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: foregroundColor),
+                onPressed: () =>
+                    _bodyKey.currentState?.resetToDefaultsWithConfirm(),
+                icon: const Icon(Icons.restore),
+                label: Text(translate('Reset to defaults')),
+              ).marginOnly(right: 12),
+            ],
+          ),
+          body: KeyboardShortcutsPageBody(
+            key: _bodyKey,
+            compact: true,
+            // Desktop's General settings tab already exposes the Enable +
+            // Pass-through checkboxes (it's the only entry point to this page),
+            // so we hide the duplicates here. Mobile shells keep the default
+            // (true) because their entry tile doesn't carry the toggles.
+            showMasterToggles: false,
+          ),
+        ));
   }
 }

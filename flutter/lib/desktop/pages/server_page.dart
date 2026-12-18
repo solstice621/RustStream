@@ -394,7 +394,7 @@ class _AppIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       margin: EdgeInsets.symmetric(horizontal: 4.0),
-      child: (isWindows || isMacOS) && mainGetBoolOptionSync(kOptionLiveModeDefault)
+      child: bind.mainGetAppNameSync() == 'RustStream'
           ? const StreamMark(size: 25) : loadIcon(30),
     );
   }

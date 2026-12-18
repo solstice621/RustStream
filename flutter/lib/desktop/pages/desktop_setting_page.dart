@@ -15,6 +15,7 @@ import 'package:flutter_hbb/desktop/pages/desktop_keyboard_shortcuts_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/widgets/remote_toolbar.dart';
 import 'package:flutter_hbb/desktop/widgets/stream_art.dart';
+import 'package:flutter_hbb/desktop/widgets/stream_settings.dart';
 import 'package:flutter_hbb/mobile/widgets/dialog.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/printer_model.dart';
@@ -43,6 +44,8 @@ const double _kContentFontSize = 15;
 const Color _accentColor = MyTheme.accent;
 const String _kSettingPageControllerTag = 'settingPageController';
 const String _kSettingPageTabKeyTag = 'settingPageTabKey';
+
+bool get _streamDesktop => !isWeb && (isWindows || isMacOS);
 
 class _TabInfo {
   late final SettingsTabKey key;
@@ -274,23 +277,92 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
     });
   }
 
+  Widget _streamPage(BuildContext context) {
+    final tabs = _settingTabs();
+    final pages = _children();
+    const captions = {
+      SettingsTabKey.general: 'Appearance, sound and recording',
+      SettingsTabKey.safety: 'Viewer access and sign-in',
+      SettingsTabKey.network: 'Servers, proxies and connections',
+      SettingsTabKey.display: 'Picture quality and playback',
+      SettingsTabKey.account: 'Account and profile',
+      SettingsTabKey.printer: 'Incoming and outgoing print jobs',
+      SettingsTabKey.about: 'Build and open source licenses',
+    };
+    final theme = streamSettingsTheme(Theme.of(context));
+    return Theme(
+        data: theme,
+        child: Scaffold(
+            backgroundColor: theme.scaffoldBackgroundColor,
+            body: LayoutBuilder(builder: (context, box) {
+              final compact = box.maxWidth < 790;
+              return _buildBlock(children: [
+                Obx(() => StreamSettingsNav(
+                      title: translate('Studio preferences'),
+                      compact: compact,
+                      items: [
+                        for (final tab in tabs)
+                          (label: translate(tab.label), icon: tab.unselected)
+                      ],
+                      selected:
+                          DesktopSettingPage.tabKeys.indexOf(selectedTab.value),
+                      onSelect: (index) {
+                        controller.jumpToPage(index);
+                        selectedTab.value = tabs[index].key;
+                      },
+                    )),
+                Expanded(child: LayoutBuilder(builder: (context, area) {
+                  final body = Center(
+                      child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 880),
+                          child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                  horizontal: compact ? 16 : 28),
+                              child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Obx(() {
+                                      final tab = tabs.firstWhere(
+                                          (t) => t.key == selectedTab.value);
+                                      return StreamSettingsTitle(
+                                          title: translate(tab.label),
+                                          caption:
+                                              translate(captions[tab.key]!));
+                                    }),
+                                    Expanded(
+                                        child: PageView(
+                                            controller: controller,
+                                            physics:
+                                                const NeverScrollableScrollPhysics(),
+                                            children: pages)),
+                                  ]))));
+                  if (area.maxWidth >= 520) return body;
+                  return SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: SizedBox(width: 520, child: body));
+                })),
+              ]);
+            })));
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    if (_streamDesktop) return _streamPage(context);
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.background,
       body: _buildBlock(
         children: <Widget>[
-          Obx(() => Container(
+          SizedBox(
             width: _kTabWidth,
-            color: DesktopTabPage.liveMode.value ? streamPanel : null,
             child: Column(
               children: [
                 _header(context),
                 Flexible(child: _listView(tabs: _settingTabs())),
               ],
             ),
-          )),
+          ),
           const VerticalDivider(width: 1),
           Expanded(
             child: Container(
@@ -308,15 +380,6 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
   }
 
   Widget _header(BuildContext context) {
-    if (DesktopTabPage.liveMode.value) {
-      return Container(
-        height: 64,
-        alignment: Alignment.centerLeft,
-        padding: const EdgeInsets.only(left: 22),
-        child: Text(translate('Settings'),style: const TextStyle(
-            color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
-      );
-    }
     final settingsText = Text(
       translate('Settings'),
       textAlign: TextAlign.left,
@@ -366,10 +429,7 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
   Widget _listItem({required _TabInfo tab}) {
     return Obx(() {
       bool selected = tab.key == selectedTab.value;
-      final studio = DesktopTabPage.liveMode.value;
-      final color = studio
-          ? (selected ? streamAccent : streamMuted)
-          : (selected ? _accentColor : null);
+      final color = selected ? _accentColor : null;
       return SizedBox(
         width: _kTabWidth,
         height: _kTabHeight,
@@ -388,14 +448,15 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
             Container(
               width: 4,
               height: _kTabHeight * 0.7,
-              color: selected ? color : null,
+              color: color,
             ),
             Icon(
               selected ? tab.selected : tab.unselected,
               color: color,
               size: 20,
             ).marginOnly(left: 13, right: 10),
-            Flexible(child: Text(
+            Flexible(
+                child: Text(
               translate(tab.label),
               style: TextStyle(
                   color: color,
@@ -430,9 +491,10 @@ class _GeneralState extends State<_General> {
     return ListView(
       controller: scrollController,
       children: [
-        if (!isWeb) service(),
+        if (!isWeb && !_streamDesktop) service(),
         theme(),
         _Card(title: 'Language', children: [language()]),
+        if (_streamDesktop) service(),
         if (!isWeb) hwcodec(),
         if (!isWeb) audio(context),
         if (!isWeb) record(context),
@@ -489,6 +551,15 @@ class _GeneralState extends State<_General> {
     }
 
     final isOptFixed = isOptionFixed(kCommConfKeyTheme);
+    if (_streamDesktop) {
+      return _Card(title: 'Theme', children: [
+        StreamAppearance(
+          value: current,
+          onChanged: isOptFixed ? null : onChanged,
+          translate: translate,
+        ),
+      ]);
+    }
     return _Card(title: 'Theme', children: [
       _Radio<String>(context,
           value: 'light',
@@ -521,17 +592,38 @@ class _GeneralState extends State<_General> {
         return const Offstage();
       }
 
+      Future<void> changeService() async {
+        serviceBtnEnabled.value = false;
+        try {
+          await start_service(serviceStop.value);
+        } finally {
+          await Future.delayed(const Duration(seconds: 1));
+          serviceBtnEnabled.value = true;
+        }
+      }
+
+      final button = _Button(
+          serviceStop.value ? 'Start' : 'Stop', changeService,
+          enabled: serviceBtnEnabled.value);
       return _Card(title: 'Service', children: [
-        _Button(serviceStop.value ? 'Start' : 'Stop', () {
-          () async {
-            serviceBtnEnabled.value = false;
-            await start_service(serviceStop.value);
-            // enable the button after 1 second
-            Future.delayed(const Duration(seconds: 1), () {
-              serviceBtnEnabled.value = true;
-            });
-          }();
-        }, enabled: serviceBtnEnabled.value)
+        if (_streamDesktop)
+          Padding(
+              padding: const EdgeInsets.only(left: 16),
+              child: Row(children: [
+                Icon(Icons.circle,
+                    size: 8,
+                    color: serviceStop.value
+                        ? streamMuted
+                        : const Color(0xff26b489)),
+                const SizedBox(width: 9),
+                Expanded(
+                    child: Text(translate(serviceStop.value
+                        ? 'Service is not running'
+                        : 'Service is running'))),
+                button,
+              ]))
+        else
+          button,
       ]);
     });
   }
@@ -1944,7 +2036,10 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
             );
 
       return ListTile(
-        leading: Icon(icon, color: _accentColor),
+        leading: Icon(icon,
+            color: _streamDesktop
+                ? Theme.of(context).colorScheme.primary
+                : _accentColor),
         title: titleWidget,
         enabled: !locked,
         onTap: onTap,
@@ -2497,6 +2592,10 @@ class _CheckboxState extends State<_Checkbox> {
       });
     }
 
+    if (_streamDesktop) {
+      return StreamOption(
+          label: translate(widget.label), value: value, onChanged: onChanged);
+    }
     return GestureDetector(
       child: Row(
         children: [
@@ -2690,18 +2789,57 @@ class _AboutState extends State<_About> {
       final buildDate = data['buildDate'].toString();
       final fingerprint = data['fingerprint'].toString();
       final myId = data['myId'].toString();
+      if (_streamDesktop) {
+        Widget field(String name, String value) => Padding(
+            padding: const EdgeInsets.fromLTRB(16, 5, 0, 5),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(width: 128, child: Text(translate(name))),
+              Expanded(child: SelectableText(value, textAlign: TextAlign.end)),
+            ]));
+        return ListView(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            children: [
+              StreamAboutBanner(
+                  caption: translate('Private screen streaming'),
+                  version: version),
+              _Card(title: 'Version', children: [
+                field('Build Date', buildDate),
+                field('Room ID', myId),
+                field('Fingerprint', fingerprint),
+              ]),
+              _Card(title: 'Source code', children: [
+                Padding(
+                    padding: const EdgeInsets.only(left: 16),
+                    child: Wrap(spacing: 18, children: [
+                      TextButton.icon(
+                          onPressed: () => launchUrlString(
+                              'https://github.com/solstice621/RustStream'),
+                          icon: const Icon(Icons.open_in_new, size: 16),
+                          label: const Text('RustStream · GitHub')),
+                      TextButton.icon(
+                          onPressed: () => launchUrlString(
+                              'https://github.com/rustdesk/rustdesk/tree/1.5.5'),
+                          icon: const Icon(Icons.code, size: 16),
+                          label: const Text('RustDesk 1.5.5')),
+                      TextButton(
+                          onPressed: () => launchUrlString(
+                              'https://rustdesk.com/privacy.html'),
+                          child: Text(
+                              'RustDesk · ${translate("Privacy Statement")}')),
+                    ])),
+                Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 4, 4),
+                    child: SelectableText(
+                        'Copyright © ${DateTime.now().year} Purslane Tech Pte. Ltd.\n$license',
+                        style: Theme.of(context).textTheme.bodySmall)),
+              ]),
+            ]);
+      }
       const linkStyle = TextStyle(decoration: TextDecoration.underline);
       final scrollController = ScrollController();
       return SingleChildScrollView(
         controller: scrollController,
-        child: _Card(title: DesktopTabPage.liveMode.value
-            ? '${translate("About")} RustStream' : translate('About RustDesk'), children: [
-          if (DesktopTabPage.liveMode.value)
-            TextButton.icon(
-              icon: const Icon(Icons.open_in_new, size: 16),
-              label: const Text('RustStream · GitHub'),
-              onPressed: () => launchUrlString('https://github.com/solstice621/RustStream'),
-            ),
+        child: _Card(title: translate('About RustDesk'), children: [
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -2781,6 +2919,31 @@ Widget _Card(
     {required String title,
     required List<Widget> children,
     List<Widget>? title_suffix}) {
+  if (_streamDesktop) {
+    final icon = switch (title) {
+      'Theme' => Icons.palette_outlined,
+      'Language' => Icons.language_rounded,
+      'Service' => Icons.sensors_rounded,
+      'Audio Input Device' => Icons.graphic_eq_rounded,
+      'Hardware Codec' || 'Default Codec' => Icons.memory_rounded,
+      'Recording' => Icons.fiber_manual_record_outlined,
+      'Keyboard shortcuts' || 'Keyboard mode' => Icons.keyboard_rounded,
+      'Permissions' || 'Security' || 'Privacy mode' => Icons.shield_outlined,
+      'Password' || '2FA' => Icons.lock_outline_rounded,
+      'ID' || 'Account' => Icons.person_outline_rounded,
+      'Network' => Icons.wifi_rounded,
+      'Default View Style' || 'Default Image Quality' => Icons.monitor_rounded,
+      'Incoming Print Jobs' || 'Outgoing Print Jobs' => Icons.print_outlined,
+      'Source code' => Icons.code_rounded,
+      'Version' => Icons.info_outline_rounded,
+      _ => Icons.tune_rounded,
+    };
+    return StreamSettingGroup(
+        title: translate(title),
+        icon: icon,
+        actions: title_suffix,
+        children: children);
+  }
   return Row(
     children: [
       Flexible(
@@ -2857,6 +3020,16 @@ Widget _OptionCheckBox(
   if (fakeValue != null) {
     ref.value = fakeValue;
     enabled = false;
+  }
+
+  if (_streamDesktop) {
+    return Obx(() => StreamOption(
+          label: translate(label),
+          value: ref.value,
+          onChanged: enabled && !isOptFixed ? onChanged : null,
+          extra: trailing,
+          checkedIcon: checkedIcon,
+        ));
   }
 
   return GestureDetector(
@@ -3160,6 +3333,27 @@ Widget _lock(
   String label,
   Function() onUnlock,
 ) {
+  Future<void> unlock() async {
+    final unlockPin = bind.mainGetUnlockPin();
+    if (unlockPin.isEmpty || isUnlockPinDisabled()) {
+      bool checked = await callMainCheckSuperUserPermission();
+      if (checked) {
+        onUnlock();
+      }
+    } else {
+      checkUnlockPinDialog(unlockPin, onUnlock);
+    }
+  }
+
+  if (_streamDesktop) {
+    if (!locked) return const SizedBox.shrink();
+    return Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: ElevatedButton.icon(
+            onPressed: unlock,
+            icon: const Icon(Icons.lock_open_rounded, size: 18),
+            label: Text(translate(label))));
+  }
   return Offstage(
       offstage: !locked,
       child: Row(
@@ -3180,17 +3374,7 @@ Widget _lock(
                             ),
                             Text(translate(label)).marginOnly(left: 5),
                           ]).marginSymmetric(vertical: 2)),
-                  onPressed: () async {
-                    final unlockPin = bind.mainGetUnlockPin();
-                    if (unlockPin.isEmpty || isUnlockPinDisabled()) {
-                      bool checked = await callMainCheckSuperUserPermission();
-                      if (checked) {
-                        onUnlock();
-                      }
-                    } else {
-                      checkUnlockPinDialog(unlockPin, onUnlock);
-                    }
-                  },
+                  onPressed: unlock,
                 ).marginSymmetric(horizontal: 2, vertical: 4),
               ).marginOnly(left: _kCardLeftMargin),
             ).marginOnly(top: 10),

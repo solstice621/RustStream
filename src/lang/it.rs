@@ -864,5 +864,15 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Live mode", ""),
         ("Only share your password with people you trust.", ""),
         ("Viewer access", ""),
+        ("Studio preferences", ""),
+        ("Appearance, sound and recording", ""),
+        ("Viewer access and sign-in", ""),
+        ("Servers, proxies and connections", ""),
+        ("Picture quality and playback", ""),
+        ("Account and profile", ""),
+        ("Incoming and outgoing print jobs", ""),
+        ("Build and open source licenses", ""),
+        ("Private screen streaming", ""),
+        ("Source code", ""),
    ].iter().cloned().collect();
 }

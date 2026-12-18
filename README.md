@@ -14,7 +14,11 @@ RustStream 是基于 [RustDesk 1.5.5](https://github.com/rustdesk/rustdesk/tree/
 
 Mac 主播可在首页「直播权限」查看录屏与系统录音、麦克风和辅助功能。点具体项目才会请求授权或打开对应的系统设置，返回应用时自动复查。只分享画面和系统声时可以保留麦克风和辅助功能关闭，语音聊天和授权控屏时再按需开启。首页右上角的「更多工具」保留原有设备列表、连接历史和其他连接方式。
 
-**测试范围**　当前客户端沿用 RustDesk 的应用标识、配置和服务名。请使用独立测试环境，避免覆盖已有安装。原有语音通话会切换采集设备，多人会话尚未隔离麦克风音频。请先做双人测试。
+**从早期测试包升级**　新版桌面客户端使用独立的 RustStream 应用名、配置目录和服务名，macOS 应用标识为 `io.github.solstice621.ruststream`。应用文件名为 `RustStream.app` 和 `RustStream.exe`，深链使用 `ruststream://`。先退出旧客户端，避免同时运行两个服务。旧版配置和凭据不自动迁移，首次启动请核对房间号、连接策略和系统授权。使用自建服务器的用户需要重新配置服务器。
+
+**设置**　点击直播间右上角齿轮进入「直播偏好」。常规页提供浅色、深色和跟随系统三种主题预览。安全与网络页沿用原有解锁校验，系统或管理员锁定的选项无法在界面中改写。窄窗口下侧栏收成图标，悬停可查看名称。关于页保留上游开源归属与许可。
+
+**测试范围**　原有语音通话会切换采集设备，多人会话尚未隔离麦克风音频。请先做双人测试。
 
 ## 本地构建与验证
 
@@ -41,16 +45,16 @@ flutter precache --macos
 
 完成环境准备后，用表中的参数运行 `python3 build.py`。在相同命令后追加 `--print-features` 可获取对应的 Cargo 特性，供 `cargo test --locked --release --lib --features "<特性列表>" live_mode` 使用。双机互连、声音、授权与重连验收见 [实施计划](PLAN.md) 第 5 节。
 
-在 Mac 构建副本的仓库根目录中，用以下命令制作本机测试镜像。应用仍使用上游名称 `RustDesk.app`，请避免覆盖已安装的同名应用。临时签名没有开发团队 ID，测试包不启用强化运行时，未经 Apple 公证。使用正式签名身份时，签名脚本会启用强化运行时和时间戳。
+在 Mac 构建副本的仓库根目录中，用以下命令制作本机测试镜像。临时签名没有开发团队 ID，测试包不启用强化运行时，未经 Apple 公证。使用正式签名身份时，签名脚本会启用强化运行时和时间戳。
 
 ```sh
 (
   set -e
   stage=$(mktemp -d)
-  app="$stage/RustDesk.app"
-  ditto flutter/build/macos/Build/Products/Release/RustDesk.app "$app"
+  app="$stage/RustStream.app"
+  ditto flutter/build/macos/Build/Products/Release/RustStream.app "$app"
   bash .github/scripts/sign-macos-app.sh "$app" - flutter/macos/Runner/Release.entitlements
-  "$app/Contents/MacOS/RustDesk" --version
+  "$app/Contents/MacOS/RustStream" --version
   ln -s /Applications "$stage/Applications"
   hdiutil create -volname RustStream -srcfolder "$stage" -format UDZO RustStream-macOS-arm64.dmg
   hdiutil verify RustStream-macOS-arm64.dmg
@@ -58,7 +62,7 @@ flutter precache --macos
 )
 ```
 
-在准备好对应版本依赖的 `flutter/` 目录运行 `flutter test --no-pub test/live_studio_test.dart test/live_control_test.dart test/live_chat_test.dart test/live_mac_permissions_test.dart`，可以独立检查直播首页、控屏、聊天侧栏和权限卡片，无需构建桌面应用或生成原生桥接文件。
+在准备好对应版本依赖的 `flutter/` 目录运行 `flutter test --no-pub test/live_studio_test.dart test/live_control_test.dart test/live_chat_test.dart test/live_mac_permissions_test.dart test/stream_settings_test.dart`，可以独立检查直播首页、控屏、聊天侧栏、权限卡片和设置组件，无需构建桌面应用或生成原生桥接文件。
 
 ## 上游 RustDesk 文档
 

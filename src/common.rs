@@ -2517,7 +2517,11 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 
 pub fn load_custom_client() {
     #[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
-    crate::live_mode::viewer_defaults(&mut config::DEFAULT_DISPLAY_SETTINGS.write().unwrap());
+    {
+        // The desktop runner and service must agree before opening config files or IPC.
+        *config::APP_NAME.write().unwrap() = "RustStream".to_owned();
+        crate::live_mode::viewer_defaults(&mut config::DEFAULT_DISPLAY_SETTINGS.write().unwrap());
+    }
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());
