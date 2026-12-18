@@ -24,6 +24,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:window_size/window_size.dart' as window_size;
 import '../widgets/button.dart';
+import '../widgets/live_mac_permissions.dart';
 
 class DesktopHomePage extends StatefulWidget {
   const DesktopHomePage({Key? key}) : super(key: key);
@@ -78,6 +79,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   Widget buildLeftPane(BuildContext context) {
     final isIncomingOnly = bind.isIncomingOnly();
     final isOutgoingOnly = bind.isOutgoingOnly();
+    final livePermissions = isMacOS &&
+        !isOutgoingOnly &&
+        mainGetBoolOptionSync(kOptionLiveModeDefault) &&
+        bind.mainGetBuildinOption(key: kOptionHideHelpCards) != 'Y';
     final children = <Widget>[
       if (!isOutgoingOnly) buildPresetPasswordWarning(),
       if (bind.isCustomClient())
@@ -92,9 +97,22 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       buildTip(context),
       if (!isOutgoingOnly) buildIDBoard(context),
       if (!isOutgoingOnly) buildPasswordBoard(context),
+      if (livePermissions)
+        LiveMacPermissions(
+          translate: translate,
+          screen: bind.mainIsCanScreenRecording,
+          accessibility: bind.mainIsProcessTrusted,
+          microphone: () async => switch (await osxCanRecordAudio()) {
+            PermissionAuthorizeType.authorized => true,
+            PermissionAuthorizeType.denied => false,
+            PermissionAuthorizeType.undetermined => null,
+          },
+          requestMicrophone: osxRequestAudio,
+          openSettings: (uri) => launchUrl(uri),
+        ),
       FutureBuilder<Widget>(
-        future: Future.value(
-            Obx(() => buildHelpCards(stateGlobal.updateUrl.value))),
+        future: Future.value(Obx(() =>
+            buildHelpCards(stateGlobal.updateUrl.value, livePermissions))),
         builder: (_, data) {
           if (data.hasData) {
             if (isIncomingOnly) {
@@ -125,6 +143,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         ).marginOnly(bottom: 6, right: 6)
       ]);
     }
+    final content = SingleChildScrollView(
+      controller: _leftPaneScrollController,
+      child: Column(key: _childKey, children: children),
+    );
     final textColor = Theme.of(context).textTheme.titleLarge?.color;
     return ChangeNotifierProvider.value(
       value: gFFI.serverModel,
@@ -133,18 +155,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         color: Theme.of(context).colorScheme.background,
         child: Stack(
           children: [
-            Column(
-              children: [
-                SingleChildScrollView(
-                  controller: _leftPaneScrollController,
-                  child: Column(
-                    key: _childKey,
-                    children: children,
-                  ),
-                ),
-                Expanded(child: Container())
-              ],
-            ),
+            if (livePermissions)
+              Positioned.fill(child: content)
+            else
+              Column(children: [content, Expanded(child: Container())]),
             if (isOutgoingOnly)
               Positioned(
                 bottom: 6,
@@ -427,7 +441,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     );
   }
 
-  Widget buildHelpCards(String updateUrl) {
+  Widget buildHelpCards(String updateUrl, bool livePermissions) {
     if (isWindows &&
         !bind.isDisableInstallation() &&
         bind.mainIsInstalled() &&
@@ -487,7 +501,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       }
     } else if (isMacOS) {
       final isOutgoingOnly = bind.isOutgoingOnly();
-      if (!(isOutgoingOnly || bind.mainIsCanScreenRecording(prompt: false))) {
+      if (!livePermissions &&
+          !isOutgoingOnly &&
+          !bind.mainIsCanScreenRecording(prompt: false)) {
         return buildInstallCard("Permissions", "config_screen", "Configure",
             () async {
           bind.mainIsCanScreenRecording(prompt: true);
@@ -497,7 +513,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
               'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'));
           watchIsCanScreenRecording = true;
         }, help: 'Help', link: translate("doc_mac_permission"));
-      } else if (!isOutgoingOnly && !bind.mainIsProcessTrusted(prompt: false)) {
+      } else if (!livePermissions &&
+          !isOutgoingOnly &&
+          !bind.mainIsProcessTrusted(prompt: false)) {
         return buildInstallCard("Permissions", "config_acc", "Configure",
             () async {
           bind.mainIsProcessTrusted(prompt: true);

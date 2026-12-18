@@ -839,5 +839,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Request control", "申請操控"),
         ("Please allow me to control the keyboard and mouse.", "我想操作鍵盤和滑鼠，請在連線面板授權。"),
         ("Control requested", "已申請操控"),
+        ("Screen & system audio recording", "螢幕與系統錄音"),
+        ("Microphone", "麥克風"),
+        ("Accessibility", "輔助使用"),
+        ("Check permissions again", "重新檢查權限"),
     ].iter().cloned().collect();
 }

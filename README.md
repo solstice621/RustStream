@@ -12,6 +12,8 @@ RustStream 是基于 [RustDesk 1.5.5](https://github.com/rustdesk/rustdesk/tree/
 6. 如果主播已授权，观众仍显示「仅观看」，请检查观众端键盘菜单中的「浏览模式」。本地浏览模式会阻止输入。
 7. 观众端启用直播模式后，点工具栏的「文字聊天」打开右侧栏，点栏顶的右箭头收起。草稿会保留在当前会话里。收起时收到消息，点画面右侧带红点的气泡即可查看。语音通话有单独的按钮。
 
+Mac 主播可在首页「权限」卡片查看录屏与系统录音、麦克风和辅助功能。点具体项目才会请求授权或打开对应的系统设置，返回应用时自动复查。只分享画面和系统声时可以保留麦克风和辅助功能关闭，语音聊天和授权控屏时再按需开启。
+
 **测试范围**　当前客户端沿用 RustDesk 的应用标识、配置和服务名。请使用独立测试环境，避免覆盖已有安装。原有语音通话会切换采集设备，多人会话尚未隔离麦克风音频。请先做双人测试。
 
 ## 本地构建与验证
@@ -27,7 +29,7 @@ RustStream 在 Windows 和 macOS 上分别编译与测试。先运行 `git submo
 
 完成环境准备后，用表中的参数运行 `python3 build.py`。在相同命令后追加 `--print-features` 可获取对应的 Cargo 特性，供 `cargo test --locked --release --lib --features "<特性列表>" live_mode` 使用。双机互连、声音、授权与重连验收见 [实施计划](PLAN.md) 第 5 节。
 
-在准备好对应版本依赖的 `flutter/` 目录运行 `flutter test --no-pub test/live_control_test.dart test/live_chat_test.dart`，可以独立检查控屏和聊天侧栏组件，无需构建桌面应用或生成原生桥接文件。
+在准备好对应版本依赖的 `flutter/` 目录运行 `flutter test --no-pub test/live_control_test.dart test/live_chat_test.dart test/live_mac_permissions_test.dart`，可以独立检查控屏、聊天侧栏和权限卡片，无需构建桌面应用或生成原生桥接文件。
 
 ## 上游 RustDesk 文档
 

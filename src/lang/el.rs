@@ -839,5 +839,9 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Request control", ""),
         ("Please allow me to control the keyboard and mouse.", ""),
         ("Control requested", ""),
+        ("Screen & system audio recording", ""),
+        ("Microphone", ""),
+        ("Accessibility", ""),
+        ("Check permissions again", ""),
     ].iter().cloned().collect();
 }
