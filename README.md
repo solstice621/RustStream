@@ -41,6 +41,23 @@ flutter precache --macos
 
 完成环境准备后，用表中的参数运行 `python3 build.py`。在相同命令后追加 `--print-features` 可获取对应的 Cargo 特性，供 `cargo test --locked --release --lib --features "<特性列表>" live_mode` 使用。双机互连、声音、授权与重连验收见 [实施计划](PLAN.md) 第 5 节。
 
+在 Mac 构建副本的仓库根目录中，用以下命令制作本机测试镜像。应用仍使用上游名称 `RustDesk.app`，请避免覆盖已安装的同名应用。临时签名没有开发团队 ID，测试包不启用强化运行时，未经 Apple 公证。使用正式签名身份时，签名脚本会启用强化运行时和时间戳。
+
+```sh
+(
+  set -e
+  stage=$(mktemp -d)
+  app="$stage/RustDesk.app"
+  ditto flutter/build/macos/Build/Products/Release/RustDesk.app "$app"
+  bash .github/scripts/sign-macos-app.sh "$app" - flutter/macos/Runner/Release.entitlements
+  "$app/Contents/MacOS/RustDesk" --version
+  ln -s /Applications "$stage/Applications"
+  hdiutil create -volname RustStream -srcfolder "$stage" -format UDZO RustStream-macOS-arm64.dmg
+  hdiutil verify RustStream-macOS-arm64.dmg
+  shasum -a 256 RustStream-macOS-arm64.dmg > RustStream-macOS-arm64.dmg.sha256
+)
+```
+
 在准备好对应版本依赖的 `flutter/` 目录运行 `flutter test --no-pub test/live_control_test.dart test/live_chat_test.dart test/live_mac_permissions_test.dart`，可以独立检查控屏、聊天侧栏和权限卡片，无需构建桌面应用或生成原生桥接文件。
 
 ## 上游 RustDesk 文档

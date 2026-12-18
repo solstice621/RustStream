@@ -65,7 +65,8 @@ CPAL 麦克风采集
 - [x] 移除上游及 RustStream 的自动化构建、测试和发布工作流，禁用仓库的 GitHub Actions。
 - [ ] 按 [本地构建与验证](README.md#本地构建与验证) 准备两端的 Rust、Flutter、vcpkg 和桥接文件。
 - [ ] 在 Windows x64 本地编译 Flutter 客户端，验证启动和便携打包。
-- [ ] 在 Apple Silicon 本地编译启用 ScreenCaptureKit 的 Flutter 客户端，验证启动和 DMG 打包。
+- [x] 在 Apple Silicon 本地编译启用 ScreenCaptureKit 的 Flutter 客户端，完成临时签名与 DMG 打包，从只读挂载的镜像运行 `--version` 验证程序入口。
+- [ ] 在测试环境验证 macOS 图形界面启动、权限引导与首次连接。
 - [ ] 用两台设备验证 ID 和一次性密码登录、P2P 直连、画面、声音、文字和语音通话。
 
 ---
