@@ -2870,6 +2870,15 @@ fn verified_update_artifact_for_release_page_url(
 }
 
 pub fn main_set_common(_key: String, _value: String) {
+    #[cfg(any(windows, target_os = "macos"))]
+    if _key == "live-voice" {
+        if let Some((id, action)) = _value.split_once(':') {
+            if let Ok(id) = id.parse() {
+                crate::ui_cm_interface::live_voice_command(id, action);
+            }
+        }
+        return;
+    }
     #[cfg(target_os = "windows")]
     if _key == "install-printer" && crate::platform::is_win_10_or_greater() {
         std::thread::spawn(move || {
@@ -3029,6 +3038,10 @@ pub fn main_set_common(_key: String, _value: String) {
 
 pub fn session_set_common(session_id: SessionID, key: String, value: String) {
     if let Some(s) = sessions::get_session_by_session_id(&session_id) {
+        if key == "live-voice" {
+            s.live_voice_command(value);
+            return;
+        }
         if key == "continue-insecure-connection"
         {
             s.continue_insecure_connection(value == "Y");
@@ -3051,7 +3064,9 @@ pub fn session_get_common(
     #[allow(unused_variables)] param: String,
 ) -> Option<String> {
     if let Some(s) = sessions::get_session_by_session_id(&session_id) {
-        let v = if key == "is_screenshot_supported" {
+        let v = if key == "live-voice" {
+            s.ui_handler.live_voice.read().unwrap().clone()
+        } else if key == "is_screenshot_supported" {
             s.is_screenshot_supported().to_string()
         } else if key == "login_method" {
             s.lc.read().unwrap().get_login_method().to_owned()

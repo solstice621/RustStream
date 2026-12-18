@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/models/live_voice_model.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/widgets/audio_input.dart';
 import 'package:flutter_hbb/common/widgets/dialog.dart';
@@ -886,7 +887,15 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
     }
     toolbarItems.add(_ChatMenu(id: widget.id, ffi: widget.ffi));
     if (!isWeb) {
-      toolbarItems.add(_VoiceCallMenu(id: widget.id, ffi: widget.ffi));
+      final chat = widget.ffi.chatModel;
+      toolbarItems.add(Obx(() => chat.liveVoice.value.isEmpty
+          ? _VoiceCallMenu(id: widget.id, ffi: widget.ffi)
+          : LiveVoicePanel(
+              status: chat.liveVoice.value,
+              horizontal: isHorizontal,
+              command: chat.voiceCommand,
+              toggle: chat.toggleMic,
+            )));
     }
     if (!isWeb) toolbarItems.add(_RecordMenu());
     if (live) {

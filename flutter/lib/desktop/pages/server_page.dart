@@ -4,6 +4,9 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_hbb/models/live_voice_model.dart';
+import 'package:flutter_hbb/desktop/widgets/live_voice.dart';
 import 'package:flutter_hbb/common/widgets/audio_input.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/widgets/live_control.dart';
@@ -164,12 +167,31 @@ class ConnectionManagerState extends State<ConnectionManager>
   @override
   void initState() {
     gFFI.serverModel.updateClientState();
+    FocusManager.instance.addEarlyKeyEventHandler(_micShortcut);
     WidgetsBinding.instance.addObserver(this);
     super.initState();
   }
 
+  KeyEventResult _micShortcut(KeyEvent event) {
+    if (!isMicShortcut(event, mac: isMacOS)) return KeyEventResult.ignored;
+    final model = gFFI.serverModel;
+    final tabs = model.tabController.state.value;
+    if (tabs.selected < 0 || tabs.selected >= tabs.tabs.length) {
+      return KeyEventResult.ignored;
+    }
+    final key = tabs.selectedTabInfo.key;
+    final client = model.clients.firstWhereOrNull((c) => c.id.toString() == key);
+    if (client == null || client.liveVoice.isEmpty || _controlPageBlock.value) {
+      return KeyEventResult.ignored;
+    }
+    model.cmHiddenTimer?.cancel();
+    _toggleHostMic(client);
+    return KeyEventResult.handled;
+  }
+
   @override
   void dispose() {
+    FocusManager.instance.removeEarlyKeyEventHandler(_micShortcut);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -379,7 +401,9 @@ Widget buildConnectionCard(Client client) {
         Expanded(
           child: Align(
             alignment: Alignment.bottomCenter,
-            child: _CmControlPanel(client: client),
+            child: _CmControlPanel(
+              client: value.clients.firstWhereOrNull((c) => c.id == client.id) ?? client,
+            ),
           ),
         )
       ],
@@ -894,6 +918,26 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
   }
 }
 
+Future<void> _hostVoiceCommand(Client client, String action) =>
+    bind.mainSetCommon(key: 'live-voice', value: '${client.id}:$action');
+
+void _toggleHostMic(Client client) {
+  String status() => client.authorized && !client.disconnected &&
+          gFFI.serverModel.clients.contains(client)
+      ? client.liveVoice
+      : '';
+  final initial = status();
+  if (initial == 'open' || initial == 'starting') {
+    _hostVoiceCommand(client, 'mute');
+    return;
+  }
+  checkClickTime(client.id, () {
+    if (status() == initial) {
+      toggleLiveMic(status, (action) => _hostVoiceCommand(client, action));
+    }
+  });
+}
+
 const double buttonBottomMargin = 8;
 
 class _CmControlPanel extends StatelessWidget {
@@ -919,6 +963,16 @@ class _CmControlPanel extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
+        if (client.liveVoice.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: buttonBottomMargin),
+            child: LiveVoicePanel(
+              host: true,
+              status: client.liveVoice,
+              toggle: () => _toggleHostMic(client),
+              command: (action) => _hostVoiceCommand(client, action),
+            ),
+          ),
         Offstage(
           offstage: !client.inVoiceCall,
           child: Row(

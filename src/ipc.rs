@@ -426,6 +426,8 @@ pub enum Data {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     SwitchSidesBack,
     UrlLink(String),
+    LiveVoiceCommand(String),
+    LiveVoiceStatus(String),
     VoiceCallIncoming,
     StartVoiceCall,
     VoiceCallResponse(bool),

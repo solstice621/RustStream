@@ -5044,6 +5044,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nnnoiseless"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "23d377ce2fb579ed5c14cfa0d39e70849030fdf673d6d1a764cadb2dfbb02a50"
+dependencies = [
+ "once_cell",
+ "rustfft",
+]
+
+[[package]]
 name = "nokhwa"
 version = "0.10.7"
 source = "git+https://github.com/rustdesk-org/nokhwa.git?branch=fix_from_raw_parts#f149b074d081004920495f04444503a2379ca795"
@@ -7115,6 +7125,7 @@ dependencies = [
  "mac_address",
  "magnum-opus",
  "nix 0.29.0",
+ "nnnoiseless",
  "num_cpus",
  "objc",
  "objc_id",

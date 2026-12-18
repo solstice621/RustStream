@@ -256,6 +256,7 @@ pub struct FlutterHandler {
     session_handlers: Arc<RwLock<HashMap<SessionID, SessionHandler>>>,
     display_rgbas: Arc<RwLock<HashMap<usize, RgbaData>>>,
     peer_info: Arc<RwLock<PeerInfo>>,
+    pub(crate) live_voice: Arc<RwLock<String>>,
     use_texture_render: Arc<AtomicBool>,
 }
 
@@ -265,6 +266,7 @@ impl Default for FlutterHandler {
             session_handlers: Default::default(),
             display_rgbas: Default::default(),
             peer_info: Default::default(),
+            live_voice: Default::default(),
             use_texture_render: Arc::new(
                 AtomicBool::new(crate::ui_interface::use_texture_render()),
             ),
@@ -1086,6 +1088,11 @@ impl InvokeUiSession for FlutterHandler {
             &[("running", running.to_string().as_str())],
             &[],
         );
+    }
+
+    fn on_live_voice(&self, status: &str) {
+        *self.live_voice.write().unwrap() = status.to_owned();
+        self.push_event("live_voice", &[("status", status)], &[]);
     }
 
     fn on_voice_call_started(&self) {

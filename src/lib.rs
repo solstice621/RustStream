@@ -15,6 +15,7 @@ mod server;
 pub use self::server::*;
 mod client;
 mod live_mode;
+mod live_voice;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod live_modifiers;
 mod lan;

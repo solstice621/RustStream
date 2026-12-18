@@ -874,5 +874,15 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Build and open source licenses", "版本與開源授權"),
         ("Private screen streaming", "私密螢幕直播"),
         ("Source code", "原始碼"),
+        ("Unmute microphone", "開啟麥克風"),
+        ("Mute microphone", "靜音"),
+        ("Microphone on", "麥克風已開啟"),
+        ("Microphone muted", "麥克風已靜音"),
+        ("Starting microphone", "正在開啟麥克風"),
+        ("Check microphone access and retry", "請檢查麥克風權限後重試"),
+        ("Enable audio to use voice chat", "請啟用音訊後使用語音"),
+        ("Microphone noise suppression", "麥克風降噪"),
+        ("Reduce background noise from your microphone only", "僅降低麥克風的背景噪音，保留直播原聲"),
+        ("Connecting voice chat", "正在連接語音"),
     ].iter().cloned().collect();
 }

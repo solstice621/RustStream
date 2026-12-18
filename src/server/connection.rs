@@ -455,6 +455,7 @@ pub struct Connection<'a> {
     #[cfg(windows)]
     portable: PortableState,
     from_switch: bool,
+    live_voice: crate::live_voice::LiveVoice,
     voice_call_request_timestamp: Option<NonZeroI64>,
     voice_calling: bool,
     options_in_login: Option<OptionMessage>,
@@ -689,6 +690,7 @@ impl Connection<'_> {
             portable: Default::default(),
             from_switch: false,
             audio_sender: None,
+            live_voice: Default::default(),
             voice_call_request_timestamp: None,
             voice_calling: false,
             options_in_login: None,
@@ -798,7 +800,16 @@ impl Connection<'_> {
 
         let mut manual_disconnect = false;
         loop {
+            let voice_status = conn.live_voice.status();
             tokio::select! {
+                message = conn.live_voice.next() => {
+                    if voice_status != conn.live_voice.status() {
+                        conn.report_live_voice();
+                    }
+                    if let Some(msg) = message {
+                        conn.send(msg).await;
+                    }
+                }
                 // biased; // video has higher priority // causing test_delay_timer failed while transferring big file
 
                 // Both end an unauthorized connection at once, not on the next timer tick:
@@ -906,6 +917,7 @@ impl Connection<'_> {
                                 }
                             } else if &name == "audio" {
                                 conn.audio = enabled;
+                                conn.sync_live_voice().await;
                                 conn.send_permission(Permission::Audio, enabled).await;
                                 if conn.authorized {
                                     if let Some(s) = conn.server.upgrade() {
@@ -1061,6 +1073,10 @@ impl Connection<'_> {
                             let mut msg = Message::new();
                             msg.set_misc(misc);
                             conn.send(msg).await;
+                        }
+                        ipc::Data::LiveVoiceCommand(action) => {
+                            conn.live_voice.command(&action);
+                            conn.report_live_voice();
                         }
                         ipc::Data::VoiceCallResponse(accepted) => {
                             conn.handle_voice_call(accepted).await;
@@ -2134,6 +2150,11 @@ impl Connection<'_> {
         #[cfg(target_os = "macos")]
         if camera::is_camera_supported() {
             platform_additions.insert("support_view_camera".into(), json!(true));
+        }
+
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+        if self.is_remote() && crate::live_voice::enabled() {
+            platform_additions.insert(crate::live_voice::CAPABILITY.into(), json!(true));
         }
 
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
@@ -4161,7 +4182,7 @@ impl Connection<'_> {
                         _ => {}
                     },
                     Some(misc::Union::AudioFormat(format)) => {
-                        if !self.disable_audio {
+                        if !self.live_voice.linked() && !self.disable_audio {
                             // Drop the audio sender previously.
                             drop(std::mem::replace(&mut self.audio_sender, None));
                             self.audio_sender = Some(start_audio_thread());
@@ -4262,7 +4283,19 @@ impl Connection<'_> {
                     _ => {}
                 },
                 Some(message::Union::AudioFrame(frame)) => {
-                    if !self.disable_audio {
+                    if let Some((kind, data)) = crate::live_voice::parse(&frame) {
+                        if self.live_voice.linked() {
+                            self.live_voice.receive(kind, data, false);
+                        } else if kind == crate::live_voice::HELLO && data.is_empty()
+                            && self.authorized && self.is_authed_remote_conn()
+                            && !self.voice_calling && self.voice_call_request_timestamp.is_none()
+                            && crate::live_voice::enabled()
+                        {
+                            let ack = self.live_voice.accept(self.audio_enabled());
+                            self.report_live_voice();
+                            self.send(ack).await;
+                        }
+                    } else if !self.live_voice.linked() && !self.disable_audio {
                         if let Some(sender) = &self.audio_sender {
                             allow_err!(sender.send(MediaData::AudioFrame(Box::new(frame))));
                         } else {
@@ -4272,6 +4305,7 @@ impl Connection<'_> {
                         }
                     }
                 }
+                Some(message::Union::VoiceCallRequest(_)) if self.live_voice.linked() => {}
                 Some(message::Union::VoiceCallRequest(request)) => {
                     if request.is_connect {
                         self.voice_call_request_timestamp = Some(
@@ -5071,6 +5105,19 @@ impl Connection<'_> {
         }
     }
 
+    fn report_live_voice(&mut self) {
+        self.send_to_cm(Data::LiveVoiceStatus(self.live_voice.status().to_owned()));
+    }
+
+    async fn sync_live_voice(&mut self) {
+        let allowed = self.audio_enabled();
+        if self.live_voice.permission_changed(allowed) {
+            let ack = self.live_voice.accept(allowed);
+            self.report_live_voice();
+            self.send(ack).await;
+        }
+    }
+
     pub async fn handle_voice_call(&mut self, accepted: bool) {
         if let Some(ts) = self.voice_call_request_timestamp.take() {
             let msg = new_voice_call_response(ts.get(), accepted);
@@ -5186,6 +5233,7 @@ impl Connection<'_> {
         if let Ok(q) = o.disable_audio.enum_value() {
             if q != BoolOption::NotSet {
                 self.disable_audio = q == BoolOption::Yes;
+                self.sync_live_voice().await;
                 if let Some(s) = self.server.upgrade() {
                     if self.is_authed_view_camera_conn() {
                         if self.voice_calling || !self.audio_enabled() {
@@ -5582,7 +5630,11 @@ impl Connection<'_> {
         //
         // We can add a (Vec<conn_id>, input device) to avoid this.
         // But it's not necessary now and we have to consider two audio services(client, server).
-        crate::audio_service::set_voice_call_input_device(None, true);
+        if self.live_voice.linked() {
+            self.live_voice = Default::default();
+        } else {
+            crate::audio_service::set_voice_call_input_device(None, true);
+        }
         log::info!("#{} Connection closed: {}", self.inner.id(), reason);
         if lock
             && self.lock_after_session_end

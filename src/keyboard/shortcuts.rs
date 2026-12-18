@@ -523,7 +523,23 @@ pub fn try_dispatch(
     // while it is held must not consume the key-up owed to the remote.
     let action_id = match event.event_type {
         EventType::KeyPress(key) if super::TO_RELEASE.lock().unwrap().contains_key(&key) => None,
-        _ => match_event(event),
+        _ => match_event(event).or_else(|| {
+            // With native keyboard grab Flutter does not receive the chord.
+            // An explicit binding always wins over the live mic shortcut.
+            if !matches!(event.event_type, EventType::KeyPress(rdev::Key::KeyM))
+                || session_id.is_some() || current().pass_through
+            {
+                return None;
+            }
+            let (alt, ctrl, shift, command) =
+                crate::keyboard::client::get_modifiers_state(false, false, false, false);
+            if normalize_modifiers(alt, ctrl, shift, command) != [Modifier::Primary, Modifier::Shift] {
+                return None;
+            }
+            let session = crate::flutter::sessions::get_session_by_session_id(sid)?;
+            let active = !session.ui_handler.live_voice.read().unwrap().is_empty();
+            active.then(|| action_id::TOGGLE_VOICE_CALL.to_owned())
+        }),
     };
     let Some(action_id) = action_id else {
         restore_remote_modifiers(sid, event, keyboard_mode, peer, &send);

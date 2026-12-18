@@ -147,6 +147,8 @@ pub struct Client {
     pub block_input: bool,
     pub privacy_mode: bool,
     pub from_switch: bool,
+    #[serde(default)]
+    pub live_voice: String,
     pub in_voice_call: bool,
     pub incoming_voice_call: bool,
     #[serde(skip)]
@@ -259,6 +261,7 @@ impl<T: InvokeUiCM> ConnectionManager<T> {
             from_switch,
             #[cfg(not(any(target_os = "ios")))]
             tx,
+            live_voice: String::new(),
             in_voice_call: false,
             incoming_voice_call: false,
         };
@@ -664,6 +667,12 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                 }
                                 Data::DataPortableService(ipc::DataPortableService::CmShowElevation(show)) => {
                                     self.cm.show_elevation(show);
+                                }
+                                Data::LiveVoiceStatus(status) => {
+                                    if let Some(client) = CLIENTS.write().unwrap().get_mut(&self.conn_id) {
+                                        client.live_voice = status;
+                                        self.cm.ui_handler.update_voice_call_state(client);
+                                    }
                                 }
                                 Data::StartVoiceCall => {
                                     self.cm.voice_call_started(self.conn_id);
@@ -1794,6 +1803,15 @@ pub fn elevate_portable(_id: i32) {
                 ipc::DataPortableService::RequestStart
             )));
         }
+    }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
+#[inline]
+pub fn live_voice_command(id: i32, action: &str) {
+    #[cfg(any(windows, target_os = "macos"))]
+    if let Some(client) = CLIENTS.read().unwrap().get(&id) {
+        allow_err!(client.tx.send(Data::LiveVoiceCommand(action.to_owned())));
     }
 }
 

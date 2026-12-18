@@ -874,5 +874,15 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Build and open source licenses", ""),
         ("Private screen streaming", ""),
         ("Source code", ""),
+        ("Unmute microphone", ""),
+        ("Mute microphone", ""),
+        ("Microphone on", ""),
+        ("Microphone muted", ""),
+        ("Starting microphone", ""),
+        ("Check microphone access and retry", ""),
+        ("Enable audio to use voice chat", ""),
+        ("Microphone noise suppression", ""),
+        ("Reduce background noise from your microphone only", ""),
+        ("Connecting voice chat", ""),
    ].iter().cloned().collect();
 }

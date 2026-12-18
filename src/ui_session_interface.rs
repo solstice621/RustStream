@@ -1615,6 +1615,11 @@ impl<T: InvokeUiSession> Session<T> {
     }
 
     #[inline]
+    pub fn live_voice_command(&self, action: String) {
+        self.send(Data::LiveVoice(action));
+    }
+
+    #[inline]
     pub fn request_voice_call(&self) {
         #[cfg(target_os = "linux")]
         std::thread::spawn(crate::ipc::start_pa);
@@ -1750,6 +1755,7 @@ pub trait InvokeUiSession: Send + Sync + Clone + 'static + Sized + Default {
     fn cancel_msgbox(&self, tag: &str);
     fn switch_back(&self, id: &str);
     fn portable_service_running(&self, running: bool);
+    fn on_live_voice(&self, _status: &str) {}
     fn on_voice_call_started(&self);
     fn on_voice_call_closed(&self, reason: &str);
     fn on_voice_call_waiting(&self);

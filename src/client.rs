@@ -5062,6 +5062,7 @@ pub enum Data {
     RecordScreen(bool),
     ElevateDirect,
     ElevateWithLogon(String, String),
+    LiveVoice(String),
     NewVoiceCall,
     CloseVoiceCall,
     ContinueInsecureConnection,

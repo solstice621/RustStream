@@ -22,6 +22,8 @@ import '../../models/shortcut_model.dart';
 import '../../common/shared_state.dart';
 import '../../utils/image.dart';
 import '../widgets/live_chat.dart';
+import '../widgets/live_voice.dart';
+import '../widgets/stream_art.dart';
 import '../widgets/remote_toolbar.dart';
 import '../widgets/kb_layout_type_chooser.dart';
 import '../widgets/tabbar_widget.dart';
@@ -153,6 +155,7 @@ class _RemotePageState extends State<RemotePage>
   void initState() {
     super.initState();
     _ffi = FFI(widget.sessionId);
+    FocusManager.instance.addEarlyKeyEventHandler(_micShortcut);
     if (isMacOS) {
       // SchedulerBinding.instance.lifecycleState is null in the first connection in a new window.
       _macOSLifecycleState = SchedulerBinding.instance.lifecycleState;
@@ -200,6 +203,10 @@ class _RemotePageState extends State<RemotePage>
     WakelockManager.enable(_uniqueKey);
 
     _ffi.ffiModel.updateEventListener(sessionId, widget.id);
+    if (!isWeb && (isMacOS || isWindows)) {
+      _ffi.chatModel.liveVoice.value = bind.sessionGetCommonSync(
+          sessionId: sessionId, key: 'live-voice', param: '') ?? '';
+    }
     _ffi.qualityMonitorModel.checkShowQualityMonitor(sessionId);
     _ffi.dialogManager.loadMobileActionsOverlayVisible();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -279,6 +286,15 @@ class _RemotePageState extends State<RemotePage>
   void _cancelPointerLockCenterDebounceTimer() {
     _pointerLockCenterDebounceTimer?.cancel();
     _pointerLockCenterDebounceTimer = null;
+  }
+
+  KeyEventResult _micShortcut(KeyEvent event) {
+    if (_isWindowBlur || !_isSelectedTab || _ffi.chatModel.liveVoice.value.isEmpty ||
+        !isMicShortcut(event, mac: isMacOS)) {
+      return KeyEventResult.ignored;
+    }
+    _ffi.chatModel.toggleMic();
+    return KeyEventResult.handled;
   }
 
   bool get _isSelectedTab {
@@ -654,6 +670,7 @@ class _RemotePageState extends State<RemotePage>
 
   @override
   Future<void> dispose() async {
+    FocusManager.instance.removeEarlyKeyEventHandler(_micShortcut);
     final closeSession = closeSessionOnDispose.remove(widget.id) ?? true;
 
     // https://github.com/flutter/flutter/issues/64935
@@ -794,6 +811,22 @@ class _RemotePageState extends State<RemotePage>
                           OverlayEntry(builder: remoteToolbar)
                         ])
                       : remoteToolbar(context)),
+              Positioned(
+                left: 14,
+                bottom: 14,
+                child: Obx(() => _ffi.chatModel.liveVoice.value == 'open'
+                    ? Material(
+                        color: streamCanvas,
+                        borderRadius: BorderRadius.circular(20),
+                        child: TextButton.icon(
+                          style: TextButton.styleFrom(foregroundColor: streamAccent),
+                          onPressed: _ffi.chatModel.toggleMic,
+                          icon: const Icon(Icons.mic_rounded, size: 17),
+                          label: Text(translate('Microphone on')),
+                        ),
+                      )
+                    : const SizedBox.shrink()),
+              ),
               _ffi.ffiModel.pi.isSet.isFalse ? emptyOverlay() : Offstage(),
             ],
           ),

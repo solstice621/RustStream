@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/models/live_voice_model.dart';
+import 'package:flutter_hbb/desktop/widgets/live_voice.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/audio_input.dart';
@@ -915,6 +917,10 @@ class _GeneralState extends State<_General> {
               child: Text(translate('Configure')),
             ),
         ]).marginOnly(left: _kContentHMargin),
+        VoiceNoisePreference(
+          builder: (enabled, setEnabled) => VoiceNoiseSetting(
+              enabled: enabled, onChanged: setEnabled, translate: translate),
+        ).marginOnly(left: _kContentHMargin),
       ]);
     }
 

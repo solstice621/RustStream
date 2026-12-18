@@ -199,6 +199,8 @@ mod audio_capture;
 mod audio_capture_error;
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
 mod audio_capture_queue;
+#[cfg(all(target_os = "macos", feature = "flutter", feature = "screencapturekit"))]
+mod live_system_audio;
 
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
 mod cpal_impl {
@@ -227,7 +229,8 @@ mod cpal_impl {
     }
 
     struct ActiveCaptureStream {
-        stream: Option<Box<dyn StreamTrait>>,
+        // Both backends stop on drop, before the encoder worker is released.
+        stream: Option<Box<dyn std::any::Any>>,
         format: Arc<Message>,
         _encoder_worker: audio_capture_queue::CaptureEncoderWorker,
         errors: CaptureErrorHandler,
@@ -483,6 +486,23 @@ mod cpal_impl {
 
     fn play(sp: &GenericService) -> ResultType<ActiveCaptureStream> {
         use cpal::SampleFormat::*;
+        #[cfg(all(target_os = "macos", feature = "flutter", feature = "screencapturekit"))]
+        if crate::live_mode::enabled() && super::get_audio_input().is_empty() {
+            let config = audio_capture_queue::CaptureEncoderConfig {
+                sample_rate: 48000,
+                encode_channel: Stereo,
+                max_packet_samples: 960,
+            };
+            let (sender, worker) = audio_capture_queue::start_capture_encoder(config, sp.clone())?;
+            let errors = CaptureErrorHandler::default();
+            let stream = super::live_system_audio::Stream::start(sender, errors.clone())?;
+            return Ok(ActiveCaptureStream {
+                stream: Some(Box::new(stream)),
+                format: Arc::new(create_format_msg(48000, 2)),
+                _encoder_worker: worker,
+                errors,
+            });
+        }
         let (device, config) = get_device()?;
         let sp = sp.clone();
         // Sample rate must be one of 8000, 12000, 16000, 24000, or 48000.

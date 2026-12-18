@@ -4,6 +4,7 @@ import 'package:dash_chat_2/dash_chat_2.dart';
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:draggable_float_widget/draggable_float_widget.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/models/live_voice_model.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/desktop/widgets/live_chat.dart';
@@ -61,6 +62,13 @@ class ChatModel with ChangeNotifier {
 
   OverlayEntry? chatIconOverlayEntry;
   OverlayEntry? chatWindowOverlayEntry;
+  final liveVoice = ''.obs;
+
+  Future<void> voiceCommand(String action) => bind.sessionSetCommon(
+      sessionId: sessionId, key: 'live-voice', value: action);
+
+  Future<void> toggleMic() => toggleLiveMic(() => liveVoice.value, voiceCommand);
+
   LiveChatController? _liveChat;
   LiveChatController? get liveChat => _liveChat;
 
@@ -572,6 +580,7 @@ class ChatModel with ChangeNotifier {
   }
 
   close() {
+    liveVoice.value = '';
     _liveChat?.dispose();
     _liveChat = null;
     hideChatIconOverlay();
