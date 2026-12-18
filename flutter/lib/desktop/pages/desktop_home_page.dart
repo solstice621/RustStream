@@ -25,9 +25,11 @@ import 'package:window_manager/window_manager.dart';
 import 'package:window_size/window_size.dart' as window_size;
 import '../widgets/button.dart';
 import '../widgets/live_mac_permissions.dart';
+import '../widgets/live_studio.dart';
 
 class DesktopHomePage extends StatefulWidget {
-  const DesktopHomePage({Key? key}) : super(key: key);
+  const DesktopHomePage({Key? key, required this.tools}) : super(key: key);
+  final RxBool tools;
 
   @override
   State<DesktopHomePage> createState() => _DesktopHomePageState();
@@ -55,20 +57,71 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   final RxBool _block = false.obs;
 
   final GlobalKey _childKey = GlobalKey();
+  late Future<String> _lastRoom = bind.mainGetLastRemoteId();
+  late final _presetWarning = buildPresetPasswordWarning();
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
     final isIncomingOnly = bind.isIncomingOnly();
-    return _buildBlock(
-        child: Row(
+    if (isIncomingOnly || bind.isOutgoingOnly()) {
+      return _buildBlock(child: _classicHome(context, isIncomingOnly));
+    }
+    return _buildBlock(child: Obx(() {
+      if (!DesktopTabPage.liveMode.value) return _classicHome(context, false);
+      if (!widget.tools.value) return _studio();
+      return Column(children: [
+        Obx(() => buildHelpCards(stateGlobal.updateUrl.value, isMacOS)),
+        Expanded(child: buildRightPane(context)),
+      ]);
+    }));
+  }
+
+  Widget _classicHome(BuildContext context, bool isIncomingOnly) => Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         buildLeftPane(context),
         if (!isIncomingOnly) const VerticalDivider(width: 1),
         if (!isIncomingOnly) Expanded(child: buildRightPane(context)),
       ],
-    ));
+    );
+
+  Widget _studio() {
+    return FutureBuilder<String>(
+      future: _lastRoom,
+      builder: (context, last) => ListenableBuilder(
+        listenable: gFFI.serverModel,
+        builder: (context, _) {
+          final model = gFFI.serverModel;
+          final id = model.serverId.text;
+          final pass = model.serverPasswd.text;
+          final generating = translate('Generating ...');
+          final click = model.approveMode == 'click';
+          return LiveStudio(
+            translate: translate,
+            roomId: id == generating ? '' : id,
+            lastRoom: last.data ?? '',
+            requireApproval: click,
+            password: click || model.verificationMethod == kUsePermanentPassword ||
+                    pass == '-' || pass == generating ? '' : pass,
+            onRefresh: () => bind.mainUpdateTemporaryPassword(),
+            onCopy: (value) async {
+              await Clipboard.setData(ClipboardData(text: value));
+              showToast(translate('Copied'));
+            },
+            onJoin: (id, approval) => connect(context, id,
+                loginMethod: approval ? 'request-approval' : ''),
+            status: const OnlineStatusWidget(studio: true),
+            alert: Column(children: [
+              _presetWarning,
+              if (systemError.isNotEmpty) buildInstallCard('', systemError, '', () {}),
+            ]),
+            permissions: isMacOS && bind.mainGetBuildinOption(key:kOptionHideHelpCards) != 'Y'
+                ? _macPermissions(studio:true) : null,
+          );
+        },
+      ),
+    );
   }
 
   Widget _buildBlock({required Widget child}) {
@@ -97,19 +150,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       buildTip(context),
       if (!isOutgoingOnly) buildIDBoard(context),
       if (!isOutgoingOnly) buildPasswordBoard(context),
-      if (livePermissions)
-        LiveMacPermissions(
-          translate: translate,
-          screen: bind.mainIsCanScreenRecording,
-          accessibility: bind.mainIsProcessTrusted,
-          microphone: () async => switch (await osxCanRecordAudio()) {
-            PermissionAuthorizeType.authorized => true,
-            PermissionAuthorizeType.denied => false,
-            PermissionAuthorizeType.undetermined => null,
-          },
-          requestMicrophone: osxRequestAudio,
-          openSettings: (uri) => launchUrl(uri),
-        ),
+      if (livePermissions) _macPermissions(),
       FutureBuilder<Widget>(
         future: Future.value(Obx(() =>
             buildHelpCards(stateGlobal.updateUrl.value, livePermissions))),
@@ -191,6 +232,20 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       ),
     );
   }
+
+  Widget _macPermissions({bool studio = false}) => LiveMacPermissions(
+        studio: studio,
+        translate: translate,
+        screen: bind.mainIsCanScreenRecording,
+        accessibility: bind.mainIsProcessTrusted,
+        microphone: () async => switch (await osxCanRecordAudio()) {
+          PermissionAuthorizeType.authorized => true,
+          PermissionAuthorizeType.denied => false,
+          PermissionAuthorizeType.undetermined => null,
+        },
+        requestMicrophone: osxRequestAudio,
+        openSettings: (uri) => launchUrl(uri),
+      );
 
   buildRightPane(BuildContext context) {
     return Container(
@@ -919,6 +974,11 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.resumed) {
       shouldBeBlocked(_block, canBeBlocked);
+      if (DesktopTabPage.liveMode.value && !bind.isIncomingOnly() && !bind.isOutgoingOnly()) {
+        setState(() {
+          _lastRoom = bind.mainGetLastRemoteId();
+        });
+      }
     }
   }
 }

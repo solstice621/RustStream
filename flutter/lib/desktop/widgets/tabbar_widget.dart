@@ -20,6 +20,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
 import '../../utils/multi_window_manager.dart';
+import 'stream_art.dart';
 
 const double _kTabBarHeight = kDesktopRemoteTabBarHeight;
 const double _kIconSize = 18;
@@ -236,6 +237,7 @@ typedef LabelGetter = Rx<String> Function(String key);
 int _lastClickTime = 0;
 
 class DesktopTab extends StatefulWidget {
+  final Widget? homeHeader;
   final bool showLogo;
   final bool showTitle;
   final bool showMinimize;
@@ -261,6 +263,7 @@ class DesktopTab extends StatefulWidget {
 
   DesktopTab({
     Key? key,
+    this.homeHeader,
     required this.controller,
     this.showLogo = true,
     this.showTitle = false,
@@ -526,8 +529,17 @@ class _DesktopTabState extends State<DesktopTab>
     return Column(children: [
       Obx(() {
         if (stateGlobal.showTabBar.isTrue &&
-            !(kUseCompatibleUiMode && isHideSingleItem())) {
+            (widget.homeHeader != null || !(kUseCompatibleUiMode && isHideSingleItem()))) {
           final showBottomDivider = _showTabBarBottomDivider(tabType);
+          if (widget.homeHeader != null) {
+            return Theme(
+              data: MyTheme.darkTheme,
+              child: ColoredBox(
+                color: streamCanvas,
+                child: SizedBox(height: 62, child: _buildBar(header: widget.homeHeader)),
+              ),
+            );
+          }
           return SizedBox(
             height: _kTabBarHeight,
             child: Column(
@@ -605,7 +617,7 @@ class _DesktopTabState extends State<DesktopTab>
             controller.tabType == DesktopTabType.install);
   }
 
-  Widget _buildBar() {
+  Widget _buildBar({Widget? header}) {
     final isIncomingHomePage = bind.isIncomingOnly() && isInHomePage();
     return Row(
       children: [
@@ -637,7 +649,12 @@ class _DesktopTabState extends State<DesktopTab>
                     setMovable(isMainWindow, false);
                   }
                 },
-                child: Row(
+                child: header != null
+                    ? Container(
+                        color: streamCanvas,
+                        padding: EdgeInsets.only(left: isMacOS ? 84 : 28, right: isMacOS ? 14 : 2),
+                        child: header)
+                    : Row(
                   children: [
                     Offstage(
                         offstage: !isMacOS,
@@ -700,7 +717,7 @@ class _DesktopTabState extends State<DesktopTab>
           state: state,
           tabController: controller,
           invisibleTabKeys: invisibleTabKeys,
-          tail: tail,
+          tail: header == null ? tail : null,
           showMinimize: showMinimize,
           showMaximize: showMaximize,
           showClose: showClose,

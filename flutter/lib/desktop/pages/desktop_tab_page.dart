@@ -11,8 +11,10 @@ import 'package:window_manager/window_manager.dart';
 // import 'package:flutter/services.dart';
 
 import '../../common/shared_state.dart';
+import '../widgets/live_studio.dart';
 
 class DesktopTabPage extends StatefulWidget {
+  static final liveMode = false.obs;
   const DesktopTabPage({Key? key}) : super(key: key);
 
   @override
@@ -39,8 +41,12 @@ class DesktopTabPage extends StatefulWidget {
 
 class _DesktopTabPageState extends State<DesktopTabPage> {
   final tabController = DesktopTabController(tabType: DesktopTabType.main);
+  final _tools = false.obs;
 
   _DesktopTabPageState() {
+    DesktopTabPage.liveMode.value = !isWeb &&
+        (isMacOS || isWindows) &&
+        mainGetBoolOptionSync(kOptionLiveModeDefault);
     RemoteCountState.init();
     Get.put<DesktopTabController>(tabController);
     tabController.add(TabInfo(
@@ -50,6 +56,7 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
         unselectedIcon: Icons.home_outlined,
         closable: false,
         page: DesktopHomePage(
+          tools: _tools,
           key: const ValueKey(kTabLabelHomePage),
         )));
     if (bind.isIncomingOnly()) {
@@ -89,23 +96,51 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
     super.dispose();
   }
 
+  Widget? _studioHeader() {
+    if (!DesktopTabPage.liveMode.value ||
+        bind.isIncomingOnly() ||
+        bind.isOutgoingOnly()) return null;
+    final state = tabController.state.value;
+    if (state.tabs.any((tab) =>
+        tab.key != kTabLabelHomePage && tab.key != kTabLabelSettingPage)) {
+      return null;
+    }
+    final settings = state.selected == 1;
+    return StudioHeader(
+      translate: translate,
+      tools: settings || _tools.value,
+      toggleTools: () {
+        if (settings) {
+          _tools.value = false;
+          tabController.remove(1);
+        } else {
+          _tools.toggle();
+        }
+      },
+      settings: settings || bind.isDisableSettings()
+          ? null
+          : DesktopTabPage.onAddSetting,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final tabWidget = Container(
-        child: Scaffold(
-            backgroundColor: Theme.of(context).colorScheme.background,
-            body: DesktopTab(
-              controller: tabController,
-              tail: Offstage(
-                offstage: bind.isIncomingOnly() || bind.isDisableSettings(),
-                child: ActionIcon(
-                  message: 'Settings',
-                  icon: IconFont.menu,
-                  onTap: DesktopTabPage.onAddSetting,
-                  isClose: false,
-                ),
+    final tabWidget = Scaffold(
+      backgroundColor: Theme.of(context).colorScheme.background,
+      body: Obx(() => DesktopTab(
+            controller: tabController,
+            homeHeader: _studioHeader(),
+            tail: Offstage(
+              offstage: bind.isIncomingOnly() || bind.isDisableSettings(),
+              child: ActionIcon(
+                message: 'Settings',
+                icon: IconFont.menu,
+                onTap: DesktopTabPage.onAddSetting,
+                isClose: false,
               ),
-            )));
+            ),
+          )),
+    );
     return isMacOS || kUseCompatibleUiMode
         ? tabWidget
         : Obx(

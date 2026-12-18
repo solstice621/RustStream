@@ -14,6 +14,7 @@ import 'package:flutter_hbb/common/widgets/keyboard_shortcuts/page_body.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_keyboard_shortcuts_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/widgets/remote_toolbar.dart';
+import 'package:flutter_hbb/desktop/widgets/stream_art.dart';
 import 'package:flutter_hbb/mobile/widgets/dialog.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/printer_model.dart';
@@ -280,15 +281,16 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
       backgroundColor: Theme.of(context).colorScheme.background,
       body: _buildBlock(
         children: <Widget>[
-          SizedBox(
+          Obx(() => Container(
             width: _kTabWidth,
+            color: DesktopTabPage.liveMode.value ? streamPanel : null,
             child: Column(
               children: [
                 _header(context),
                 Flexible(child: _listView(tabs: _settingTabs())),
               ],
             ),
-          ),
+          )),
           const VerticalDivider(width: 1),
           Expanded(
             child: Container(
@@ -306,6 +308,15 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
   }
 
   Widget _header(BuildContext context) {
+    if (DesktopTabPage.liveMode.value) {
+      return Container(
+        height: 64,
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.only(left: 22),
+        child: Text(translate('Settings'),style: const TextStyle(
+            color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
+      );
+    }
     final settingsText = Text(
       translate('Settings'),
       textAlign: TextAlign.left,
@@ -355,6 +366,10 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
   Widget _listItem({required _TabInfo tab}) {
     return Obx(() {
       bool selected = tab.key == selectedTab.value;
+      final studio = DesktopTabPage.liveMode.value;
+      final color = studio
+          ? (selected ? streamAccent : streamMuted)
+          : (selected ? _accentColor : null);
       return SizedBox(
         width: _kTabWidth,
         height: _kTabHeight,
@@ -373,20 +388,20 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
             Container(
               width: 4,
               height: _kTabHeight * 0.7,
-              color: selected ? _accentColor : null,
+              color: selected ? color : null,
             ),
             Icon(
               selected ? tab.selected : tab.unselected,
-              color: selected ? _accentColor : null,
+              color: color,
               size: 20,
             ).marginOnly(left: 13, right: 10),
-            Text(
+            Flexible(child: Text(
               translate(tab.label),
               style: TextStyle(
-                  color: selected ? _accentColor : null,
+                  color: color,
                   fontWeight: FontWeight.w400,
                   fontSize: _kContentFontSize),
-            ),
+            )),
           ]),
         ),
       );
@@ -1266,10 +1281,13 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
       if (liveMode) fakeValue = false;
       return _Card(title: 'Permissions', children: [
         if (supportsLiveMode)
-          _OptionCheckBox(context, "RustStream · ${translate('Screen Share')}",
+          _OptionCheckBox(context, "RustStream · ${translate('Live mode')}",
               kOptionLiveModeDefault,
               enabled: enabled,
-              update: (_) => setState(() {})),
+              update: (enabled) {
+                DesktopTabPage.liveMode.value = enabled;
+                setState(() {});
+              }),
         if (!liveMode)
           ComboBox(
             keys: [
@@ -2676,7 +2694,14 @@ class _AboutState extends State<_About> {
       final scrollController = ScrollController();
       return SingleChildScrollView(
         controller: scrollController,
-        child: _Card(title: translate('About RustDesk'), children: [
+        child: _Card(title: DesktopTabPage.liveMode.value
+            ? '${translate("About")} RustStream' : translate('About RustDesk'), children: [
+          if (DesktopTabPage.liveMode.value)
+            TextButton.icon(
+              icon: const Icon(Icons.open_in_new, size: 16),
+              label: const Text('RustStream · GitHub'),
+              onPressed: () => launchUrlString('https://github.com/solstice621/RustStream'),
+            ),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'stream_art.dart';
 
 enum LiveChatState { closed, unread, open }
 
@@ -51,17 +52,17 @@ class LiveChatSidebar extends StatelessWidget {
               // Leave room for the toolbar when docked on the right.
               padding: const EdgeInsets.only(right: 64),
               child: Material(
-                color: theme.colorScheme.surface,
+                color: streamPanel,
                 elevation: 4,
                 shape: const CircleBorder(),
                 child: IconButton(
                   tooltip: translate('Text chat'),
                   onPressed: controller.toggle,
                   icon: Badge(
-                    backgroundColor: Colors.red,
+                    backgroundColor: streamAccent,
                     smallSize: 9,
-                    child: Icon(Icons.chat_bubble_outline,
-                        color: theme.colorScheme.primary, size: 20),
+                    child: const Icon(Icons.chat_bubble_outline,
+                        color: Colors.white, size: 20),
                   ),
                 ),
               ),
@@ -82,25 +83,29 @@ class LiveChatSidebar extends StatelessWidget {
                 color: theme.scaffoldBackgroundColor,
                 child: Column(
                   children: [
-                    Row(
-                      children: [
-                        const SizedBox(width: 16),
-                        Icon(Icons.chat_bubble_outline,
-                            color: theme.colorScheme.primary, size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(translate('Text chat'),
-                              style: theme.textTheme.titleSmall,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis),
-                        ),
-                        IconButton(
-                          tooltip: translate('Close'),
-                          onPressed: controller.toggle,
-                          icon: const Icon(Icons.chevron_right),
-                        ),
-                      ],
-                    ),
+                    ColoredBox(
+                        color: streamPanel,
+                        child: Row(
+                          children: [
+                            const SizedBox(width: 16),
+                            const StreamMark(size: 21),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(translate('Stream chat'),
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis),
+                            ),
+                            IconButton(
+                              tooltip: translate('Close'),
+                              onPressed: controller.toggle,
+                              icon: const Icon(Icons.chevron_right,
+                                  color: streamMuted),
+                            ),
+                          ],
+                        )),
                     const Divider(height: 1),
                     Expanded(child: chatBuilder(context)),
                   ],

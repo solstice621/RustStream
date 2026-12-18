@@ -16,11 +16,12 @@ void main() {
     microphone = null;
   });
 
-  Widget card({bool micUnavailable = false}) => MaterialApp(
+  Widget card({bool micUnavailable = false, bool studio = false}) => MaterialApp(
         home: Scaffold(
           body: SizedBox(
-            width: 200,
+            width: studio ? 302 : 200,
             child: LiveMacPermissions(
+              studio: studio,
               translate: (key) => key,
               screen: ({required prompt}) {
                 if (prompt) requests.add('screen');
@@ -47,6 +48,21 @@ void main() {
           ),
         ),
       );
+
+  testWidgets('Studio shows each state and requests only the selected permission',
+      (tester) async {
+    screen = true;
+    await tester.pumpWidget(card(studio: true));
+    await tester.pumpAndSettle();
+    expect(find.text('Ready'), findsOneWidget);
+    expect(find.text('Configure'), findsNWidgets(2));
+    expect(requests, isEmpty);
+    await tester.tap(find.text('Microphone'));
+    await tester.pumpAndSettle();
+    expect(requests, ['microphone']);
+    expect(panes, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('Launch only checks access and the card refreshes on return',
       (tester) async {

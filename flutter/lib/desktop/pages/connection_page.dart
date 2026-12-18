@@ -22,9 +22,10 @@ import '../../models/platform_model.dart';
 import '../../desktop/widgets/material_mod_popup_menu.dart' as mod_menu;
 
 class OnlineStatusWidget extends StatefulWidget {
-  const OnlineStatusWidget({Key? key, this.onSvcStatusChanged})
+  const OnlineStatusWidget({Key? key, this.onSvcStatusChanged, this.studio = false})
       : super(key: key);
 
+  final bool studio;
   final VoidCallback? onSvcStatusChanged;
 
   @override
@@ -66,6 +67,25 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
   @override
   Widget build(BuildContext context) {
     final isIncomingOnly = bind.isIncomingOnly();
+    if (widget.studio) {
+      return Obx(() {
+        final stopped = _svcStopped.value;
+        final status = stateGlobal.svcStatus.value;
+        final ready = !stopped && status == SvcStatus.ready;
+        final color = ready ? const Color(0xff73efc1) : const Color(0xffffc188);
+        final label = stopped ? 'Start service' : ready ? 'Ready'
+            : status == SvcStatus.connecting ? 'Connecting...' : 'not_ready_status';
+        return TextButton.icon(
+          onPressed: stopped ? () => start_service(true) : null,
+          style: TextButton.styleFrom(
+            foregroundColor: color, disabledForegroundColor: color,
+            backgroundColor: color.withAlpha(30), disabledBackgroundColor: color.withAlpha(30),
+            minimumSize: const Size(0,26), tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            padding: const EdgeInsets.symmetric(horizontal:10,vertical:4)),
+          icon: Icon(stopped ? Icons.play_arrow : Icons.circle, size: stopped ? 14 : 7),
+          label: Text(translate(label),style:const TextStyle(fontSize:12,fontWeight:FontWeight.w600)));
+      });
+    }
     startServiceWidget() => Offstage(
           offstage: !_svcStopped.value,
           child: InkWell(

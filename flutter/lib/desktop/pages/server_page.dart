@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common/widgets/audio_input.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/widgets/live_control.dart';
+import 'package:flutter_hbb/desktop/widgets/stream_art.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:flutter_hbb/models/cm_file_model.dart';
@@ -393,7 +394,8 @@ class _AppIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       margin: EdgeInsets.symmetric(horizontal: 4.0),
-      child: loadIcon(30),
+      child: (isWindows || isMacOS) && mainGetBoolOptionSync(kOptionLiveModeDefault)
+          ? const StreamMark(size: 25) : loadIcon(30),
     );
   }
 }
@@ -456,13 +458,15 @@ class _CmHeaderState extends State<_CmHeader>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final live = (isMacOS || isWindows) && client.type_() == ClientType.remote &&
+        mainGetBoolOptionSync(kOptionLiveModeDefault);
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(10.0),
         gradient: LinearGradient(
           begin: Alignment.topRight,
           end: Alignment.bottomLeft,
-          colors: [
+          colors: live ? const [Color(0xff813e45), Color(0xff31253f), streamPanel] : [
             Color(0xff00bfe1),
             Color(0xff0071ff),
           ],
@@ -692,7 +696,9 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           if (live)
-            LiveHostControl(
+            DecoratedBox(
+              decoration: BoxDecoration(color: streamPanel, borderRadius: BorderRadius.circular(10)),
+              child: Theme(data: MyTheme.darkTheme, child: LiveHostControl(
               granted: client.keyboard,
               translate: translate,
               onChanged: canModifyPermission
@@ -708,7 +714,7 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
                             enabled: enabled);
                       })
                   : null,
-            )
+            )))
           else
             Text(
               translate("Permissions"),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'stream_art.dart';
 
 class LiveHostControl extends StatelessWidget {
   const LiveHostControl({
@@ -16,7 +17,7 @@ class LiveHostControl extends StatelessWidget {
   Widget build(BuildContext context) {
     final status = translate(granted ? 'Control granted' : 'View only');
     final label = translate('Enable keyboard/mouse');
-    final color = granted ? Colors.red.shade600 : Colors.teal.shade600;
+    final color = granted ? streamAccent : const Color(0xff73efc1);
     return Tooltip(
       message: label,
       child: Row(
@@ -34,7 +35,7 @@ class LiveHostControl extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w600)),
-                Text(label,
+                Text(translate('Viewer access'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall),
@@ -80,7 +81,7 @@ class LiveViewerControl extends StatelessWidget {
     final enabled = granted && !localViewOnly;
     final status = translate(enabled ? 'Control granted' : 'View only');
     final request = translate('Request control');
-    final color = enabled ? Colors.red.shade600 : Colors.teal.shade600;
+    final color = enabled ? streamAccent : const Color(0xff73efc1);
     return Tooltip(
       message: granted ? status : '$status · $request',
       child: Flex(
@@ -97,12 +98,15 @@ class LiveViewerControl extends StatelessWidget {
           if (horizontal)
             Padding(
               padding: const EdgeInsets.only(right: 6),
-              child: Text(status, style: const TextStyle(fontSize: 12)),
+              child: Text(status,
+                  style: TextStyle(
+                      color: color, fontSize: 12, fontWeight: FontWeight.w600)),
             ),
           if (!granted)
             if (horizontal)
               TextButton(
                 style: TextButton.styleFrom(
+                    foregroundColor: streamAccent,
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     minimumSize: const Size(0, 32),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap),

@@ -3061,6 +3061,16 @@ int versionCmp(String v1, String v2) {
 }
 
 String getWindowName({WindowType? overrideType}) {
+  if (!isWeb && (isMacOS || isWindows) &&
+      mainGetBoolOptionSync(kOptionLiveModeDefault)) {
+    switch (overrideType ?? kWindowType) {
+      case WindowType.Main:
+      case WindowType.RemoteDesktop:
+        return 'RustStream';
+      default:
+        break;
+    }
+  }
   final name = bind.mainGetAppNameSync();
   switch (overrideType ?? kWindowType) {
     case WindowType.Main:

@@ -24,6 +24,7 @@ import '../../common/shared_state.dart';
 import './popup_menu.dart';
 import './kb_layout_type_chooser.dart';
 import './live_control.dart';
+import 'stream_art.dart';
 import 'package:flutter_hbb/utils/scale.dart';
 import 'package:flutter_hbb/common/widgets/custom_scale_base.dart';
 
@@ -461,6 +462,7 @@ class RemoteToolbar extends StatefulWidget {
 }
 
 class _RemoteToolbarState extends State<RemoteToolbar> {
+  final _moreTools = false.obs;
   late Debouncer<int> _debouncerHide;
   bool _isCursorOverImage = false;
   final _fraction = 0.5.obs;
@@ -803,7 +805,13 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
 
   Widget _buildToolbar(
       BuildContext context, _ToolbarEdge edge, bool isHorizontal) {
+    final live = !isWeb && widget.ffi.connType == ConnType.defaultConn &&
+        widget.ffi.chatModel.liveChat != null;
+    final expanded = !live || _moreTools.value;
     final List<Widget> toolbarItems = [];
+    if (live) {
+      toolbarItems.add(const Padding(padding: EdgeInsets.all(6),child: StreamMark(size:22)));
+    }
     toolbarItems.add(_PinMenu(state: widget.state));
     toolbarItems.add(Obx(() {
       final privacyModeState = PrivacyModeState.find(widget.id);
@@ -816,7 +824,7 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
         return const Offstage();
       }
     }));
-    if (!isWebDesktop) {
+    if (expanded && !isWebDesktop) {
       toolbarItems.add(_MobileActionMenu(ffi: widget.ffi));
     }
 
@@ -835,8 +843,9 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
       }
     }));
 
-    toolbarItems
-        .add(_ControlMenu(id: widget.id, ffi: widget.ffi, state: widget.state));
+    if (expanded) {
+      toolbarItems.add(_ControlMenu(id: widget.id, ffi: widget.ffi, state: widget.state));
+    }
     if (bind.mainGetBuildinOption(key: kOptionHideToolbarDisplaySettings) !=
         'Y') {
       toolbarItems.add(_DisplayMenu(
@@ -870,7 +879,7 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
       ));
     }
     // Do not show keyboard for camera connection type.
-    if (widget.ffi.connType == ConnType.defaultConn &&
+    if (expanded && widget.ffi.connType == ConnType.defaultConn &&
         bind.mainGetBuildinOption(key: kOptionHideToolbarKeyboardSettings) !=
             'Y') {
       toolbarItems.add(_KeyboardMenu(id: widget.id, ffi: widget.ffi));
@@ -880,8 +889,17 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
       toolbarItems.add(_VoiceCallMenu(id: widget.id, ffi: widget.ffi));
     }
     if (!isWeb) toolbarItems.add(_RecordMenu());
+    if (live) {
+      toolbarItems.add(IconButton(
+          tooltip: translate('More tools'),
+          constraints: const BoxConstraints.tightFor(width:36, height:36),
+          padding: EdgeInsets.zero,
+          onPressed: _moreTools.toggle,
+          color: expanded ? streamAccent : streamMuted,
+          icon: Icon(expanded ? Icons.tune : Icons.more_horiz_rounded, size:20)));
+    }
     toolbarItems.add(_CloseMenu(id: widget.id, ffi: widget.ffi));
-    final toolbarBorderRadius = BorderRadius.all(Radius.circular(4.0));
+    final toolbarBorderRadius = BorderRadius.circular(live ? 14 : 4);
     // innerAxis: how the toolbar icons themselves flow.
     // outerAxis: how the toolbar block and the handle stack against each other
     // (perpendicular to the dock edge, so the handle hangs off the interior face).
@@ -894,7 +912,7 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
       elevation: _ToolbarTheme.elevation,
       shadowColor: MyTheme.color(context).shadow,
       borderRadius: toolbarBorderRadius,
-      color: Theme.of(context)
+      color: live ? streamPanel : Theme.of(context)
           .menuBarTheme
           .style
           ?.backgroundColor
@@ -902,7 +920,7 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
       child: SingleChildScrollView(
         scrollDirection: innerAxis,
         child: Theme(
-          data: themeData(),
+          data: themeData(live),
           child: _ToolbarTheme.borderWrapper(
               context,
               Flex(
@@ -932,8 +950,8 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
     );
   }
 
-  ThemeData themeData() {
-    return Theme.of(context).copyWith(
+  ThemeData themeData(bool live) {
+    return (live ? MyTheme.darkTheme : Theme.of(context)).copyWith(
       menuButtonTheme: MenuButtonThemeData(
         style: ButtonStyle(
           minimumSize: MaterialStatePropertyAll(Size(64, 32)),
@@ -955,7 +973,7 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
         elevation: MaterialStatePropertyAll(0),
         shape: MaterialStatePropertyAll(BeveledRectangleBorder()),
       ).copyWith(
-              backgroundColor:
+              backgroundColor: live ? const WidgetStatePropertyAll(streamPanel) :
                   Theme.of(context).menuBarTheme.style?.backgroundColor)),
     );
   }
@@ -2882,13 +2900,14 @@ class _ChatMenuState extends State<_ChatMenu> {
   }
 
   buildTextChatButton() {
+    final live = widget.ffi.chatModel.liveChat != null;
     return _IconMenuButton(
       assetName: 'assets/message_24dp_5F6368.svg',
-      tooltip: 'Text chat',
+      tooltip: live ? 'Stream chat' : 'Text chat',
       key: chatButtonKey,
       onPressed: _textChatOnPressed,
-      color: _ToolbarTheme.blueColor,
-      hoverColor: _ToolbarTheme.hoverBlueColor,
+      color: live ? const Color(0xffc94929) : _ToolbarTheme.blueColor,
+      hoverColor: live ? streamAccent : _ToolbarTheme.hoverBlueColor,
     );
   }
 
