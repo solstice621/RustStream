@@ -24,6 +24,14 @@ fn build_mac() {
         }
     }
     b.flag("-std=c++17").file(file).compile("macos");
+    #[cfg(all(feature = "flutter", feature = "screencapturekit"))]
+    {
+        let audio = "src/platform/live_audio.m";
+        cc::Build::new().flag("-fobjc-arc").file(audio).compile("live_audio");
+        println!("cargo:rerun-if-changed={audio}");
+        println!("cargo:rustc-link-lib=framework=CoreMedia");
+        println!("cargo:rustc-link-lib=framework=ScreenCaptureKit");
+    }
     println!("cargo:rerun-if-changed={}", file);
 }
 

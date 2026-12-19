@@ -14,6 +14,12 @@ mod server;
 #[cfg(not(any(target_os = "ios")))]
 pub use self::server::*;
 mod client;
+mod live_mode;
+#[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
+mod pairing;
+mod live_voice;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod live_modifiers;
 mod lan;
 #[cfg(not(any(target_os = "ios")))]
 mod rendezvous_mediator;

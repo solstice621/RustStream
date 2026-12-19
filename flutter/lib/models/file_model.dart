@@ -8,8 +8,6 @@ import 'package:flutter_hbb/utils/download_paths.dart';
 import 'package:flutter_hbb/utils/event_loop.dart';
 import 'package:get/get.dart';
 import 'package:path/path.dart' as path;
-import 'package:flutter_hbb/web/dummy.dart'
-    if (dart.library.html) 'package:flutter_hbb/web/web_unique.dart';
 
 import '../consts.dart';
 import '../utils/android_documents.dart';
@@ -96,13 +94,6 @@ class FileModel {
     await evtLoop.onReady();
     if (!isWeb) await localController.onReady();
     await remoteController.onReady();
-  }
-
-  // Once per file transfer session, not in onReady, so a reconnect keeps
-  // the order each pane has chosen since.
-  void restoreSortStyle() {
-    localController.restoreSortStyle();
-    remoteController.restoreSortStyle();
   }
 
   Future<void> close() async {
@@ -300,35 +291,6 @@ class FileModel {
     }, useAnimation: false);
   }
 
-  void onSelectedFiles(dynamic obj) {
-    localController.selectedItems.clear();
-
-    try {
-      int handleIndex = int.parse(obj['handleIndex']);
-      final file = jsonDecode(obj['file']);
-      var entry = Entry.fromJson(file);
-      entry.path = entry.name;
-      final otherSideData = remoteController.directoryData();
-      final toPath = otherSideData.directory.path;
-      final isWindows = otherSideData.options.isWindows;
-      final showHidden = otherSideData.options.showHidden;
-      final jobID = jobController.addTransferJob(entry, false);
-      jobController.registerTransferConflictBatch([jobID],
-          batchId: int.tryParse(obj['batchId']?.toString() ?? ''));
-      webSendLocalFiles(
-        handleIndex: handleIndex,
-        actId: jobID,
-        path: entry.path,
-        to: PathUtil.join(toPath, entry.name, isWindows),
-        fileNum: 0,
-        includeHidden: showHidden,
-        isRemote: false,
-      );
-    } catch (e) {
-      debugPrint("Failed to decode onSelectedFiles: $e");
-    }
-  }
-
   void sendEmptyDirs(dynamic obj) {
     late final List<dynamic> emptyDirs;
     try {
@@ -505,19 +467,6 @@ class FileController {
     directory.update((dir) {
       dir?.changeSortStyle(sort, ascending: ascending);
     });
-    bind.mainSetLocalOption(
-        key: _sortOptionKey,
-        value: '${sort.name},${ascending ? 'asc' : 'desc'}');
-  }
-
-  static const _sortOptionKey = 'file-transfer-sort';
-
-  void restoreSortStyle() {
-    final saved = bind.mainGetLocalOption(key: _sortOptionKey).split(',');
-    final sort = SortBy.values.asNameMap()[saved.first];
-    if (sort == null) return;
-    sortBy.value = sort;
-    sortAscending = saved.last != 'desc';
   }
 
   Future<bool> refresh() async {
@@ -558,7 +507,7 @@ class FileController {
       if (requestGeneration != _directoryRequestGeneration) {
         return true;
       }
-      fd.format(isWindows, sort: sortBy.value, ascending: sortAscending);
+      fd.format(isWindows, sort: sortBy.value);
       selectedItems.reconcile(fd.entries);
       directory.value = fd;
       return true;
@@ -627,8 +576,7 @@ class FileController {
     try {
       final fd = FileDirectory.fromJson(jsonDecode(evt['value']));
       final isHomeResponse = fileFetcher.isLikelyRemoteHomeResponse(fd.path);
-      fd.format(options.value.isWindows,
-          sort: sortBy.value, ascending: sortAscending);
+      fd.format(options.value.isWindows, sort: sortBy.value);
       if (fd.id > 0) {
         final jobIndex = jobController.getJob(fd.id);
         if (jobIndex != -1) {
@@ -1787,12 +1735,12 @@ class FileDirectory {
   }
 
   // generate full path for every entry , init sort style if need.
-  format(bool isWindows, {SortBy? sort, bool ascending = true}) {
+  format(bool isWindows, {SortBy? sort}) {
     for (var entry in entries) {
       entry.path = PathUtil.join(path, entry.name, isWindows);
     }
     if (sort != null) {
-      changeSortStyle(sort, ascending: ascending);
+      changeSortStyle(sort);
     }
   }
 
@@ -1978,6 +1926,13 @@ class JobProgress {
   }
 }
 
+class _PathStat {
+  final String path;
+  final DateTime dateTime;
+
+  _PathStat(this.path, this.dateTime);
+}
+
 class PathUtil {
   static final windowsContext = path.Context(style: path.Style.windows);
   static final posixContext = path.Context(style: path.Style.posix);
@@ -2094,12 +2049,6 @@ class SelectedItems {
   }
 }
 
-// Dotfiles such as ".bashrc" have no extension.
-String fileExtension(String name) {
-  final dot = name.lastIndexOf('.');
-  return dot > 0 ? name.substring(dot + 1) : '';
-}
-
 // edited from [https://github.com/DevsOnFlutter/file_manager/blob/c1bf7f0225b15bcb86eba602c60acd5c4da90dd8/lib/file_manager.dart#L22]
 List<Entry> _sortList(List<Entry> list, SortBy sortType, bool ascending) {
   if (sortType == SortBy.name) {
@@ -2120,8 +2069,19 @@ List<Entry> _sortList(List<Entry> list, SortBy sortType, bool ascending) {
         ? [...dirs, ...files]
         : [...dirs.reversed.toList(), ...files.reversed.toList()];
   } else if (sortType == SortBy.modified) {
-    // sorting [list] by date, newest first.
-    list.sort((a, b) => b.modifiedTime.compareTo(a.modifiedTime));
+    // making the list of Path & DateTime
+    List<_PathStat> pathStat = [];
+    for (Entry e in list) {
+      pathStat.add(_PathStat(e.name, e.lastModified()));
+    }
+
+    // sort _pathStat according to date
+    pathStat.sort((b, a) => a.dateTime.compareTo(b.dateTime));
+
+    // sorting [list] according to [_pathStat]
+    list.sort((a, b) => pathStat
+        .indexWhere((element) => element.path == a.name)
+        .compareTo(pathStat.indexWhere((element) => element.path == b.name)));
     return ascending ? list : list.reversed.toList();
   } else if (sortType == SortBy.type) {
     // making list of only folders.
@@ -2135,19 +2095,22 @@ List<Entry> _sortList(List<Entry> list, SortBy sortType, bool ascending) {
     // making the list of files
     final files = list.where((element) => element.isFile).toList();
 
-    // sorting files list by extension, then by name.
-    files.sort((a, b) {
-      final byType = fileExtension(a.name)
-          .toLowerCase()
-          .compareTo(fileExtension(b.name).toLowerCase());
-      return byType != 0
-          ? byType
-          : a.name.toLowerCase().compareTo(b.name.toLowerCase());
-    });
+    // sorting files list by extension.
+    files.sort((a, b) => a.name
+        .toLowerCase()
+        .split('.')
+        .last
+        .compareTo(b.name.toLowerCase().split('.').last));
     return ascending
         ? [...dirs, ...files]
         : [...dirs.reversed.toList(), ...files.reversed.toList()];
   } else if (sortType == SortBy.size) {
+    // create list of path and size
+    Map<String, int> sizeMap = {};
+    for (Entry e in list) {
+      sizeMap[e.name] = e.size;
+    }
+
     // making list of only folders.
     final dirs = list
         .where((element) => element.isDirectory || element.isDrive)
@@ -2158,8 +2121,14 @@ List<Entry> _sortList(List<Entry> list, SortBy sortType, bool ascending) {
     // making list of only flies.
     final files = list.where((element) => element.isFile).toList();
 
-    // sorting files list by size, largest first.
-    files.sort((a, b) => b.size.compareTo(a.size));
+    // creating sorted list of [_sizeMapList] by size.
+    final List<MapEntry<String, int>> sizeMapList = sizeMap.entries.toList();
+    sizeMapList.sort((b, a) => a.value.compareTo(b.value));
+
+    // sort [list] according to [_sizeMapList]
+    files.sort((a, b) => sizeMapList
+        .indexWhere((element) => element.key == a.name)
+        .compareTo(sizeMapList.indexWhere((element) => element.key == b.name)));
     return ascending
         ? [...dirs, ...files]
         : [...dirs.reversed.toList(), ...files.reversed.toList()];

@@ -218,6 +218,9 @@ pub async fn create_tcp_connection(
     secure: bool,
     meta: ConnectionMeta,
 ) -> ResultType<()> {
+    if crate::live_mode::PAIR_ONLY && (!stream.is_webrtc() || !stream.is_secured()) {
+        bail!("Unpaired transport");
+    }
     let mut stream = stream;
     // The address the connection layer keys on, whitelist and admission alike.
     let addr = hbb_common::try_into_v4(addr);
@@ -842,14 +845,15 @@ async fn wait_initial_config_sync() {
 
     // Non-server process should not block startup, but still keeps background sync/watch alive.
     if !crate::is_server() {
-        tokio::spawn(async move { while sync_and_watch_config_dir(None).await {} });
+        tokio::spawn(async move {
+            sync_and_watch_config_dir(None).await;
+        });
         return;
     }
 
     let (sync_done_tx, mut sync_done_rx) = tokio::sync::oneshot::channel::<()>();
     tokio::spawn(async move {
-        let mut sync_done_tx = Some(sync_done_tx);
-        while sync_and_watch_config_dir(sync_done_tx.take()).await {}
+        sync_and_watch_config_dir(Some(sync_done_tx)).await;
     });
 
     // Server process waits up to N seconds for initial root->local sync to reduce stale-start window.
@@ -865,24 +869,8 @@ async fn wait_initial_config_sync() {
     }
 }
 
-/// With fast user switching, every logged-in user keeps a `--server`, and root's service only syncs
-/// with the user at the console. Time spent switched away must not use up the attempts.
-#[cfg(target_os = "macos")]
-async fn wait_until_at_console() {
-    if crate::ipc::is_current_user_active() {
-        return;
-    }
-    log::info!("another session has the console, config sync waits until this user is back");
-    while !crate::ipc::is_current_user_active() {
-        hbb_common::sleep(1.0).await;
-    }
-    log::info!("back at the console, syncing config with root");
-}
-
-/// Returns true on macOS when another session took the console after the sync: the caller starts
-/// over, so root's config is pulled again before this copy, changed meanwhile, could overwrite it.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-async fn sync_and_watch_config_dir(sync_done_tx: Option<tokio::sync::oneshot::Sender<()>>) -> bool {
+async fn sync_and_watch_config_dir(sync_done_tx: Option<tokio::sync::oneshot::Sender<()>>) {
     let mut cfg0 = (Config::get(), Config2::get());
     let mut synced = false;
     let mut is_root_config_empty = false;
@@ -892,8 +880,6 @@ async fn sync_and_watch_config_dir(sync_done_tx: Option<tokio::sync::oneshot::Se
     use hbb_common::sleep;
     for i in 1..=tries {
         sleep(i as f32 * CONFIG_SYNC_INTERVAL_SECS).await;
-        #[cfg(target_os = "macos")]
-        wait_until_at_console().await;
         match crate::ipc::connect_root_service(1000).await {
             Ok(mut conn) => {
                 if !synced {
@@ -954,10 +940,6 @@ async fn sync_and_watch_config_dir(sync_done_tx: Option<tokio::sync::oneshot::Se
 
                 loop {
                     sleep(CONFIG_SYNC_INTERVAL_SECS).await;
-                    #[cfg(target_os = "macos")]
-                    if !crate::ipc::is_current_user_active() {
-                        return true;
-                    }
                     let cfg = (Config::get(), Config2::get());
                     let should_sync = cfg != cfg0 || (is_root_config_empty && !cfg.0.is_empty());
                     if should_sync {
@@ -1005,7 +987,6 @@ async fn sync_and_watch_config_dir(sync_done_tx: Option<tokio::sync::oneshot::Se
         let _ = tx.send(());
     }
     log::warn!("skipped config sync");
-    false
 }
 
 #[tokio::main(flavor = "current_thread")]

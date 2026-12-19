@@ -455,11 +455,14 @@ pub struct Connection<'a> {
     #[cfg(windows)]
     portable: PortableState,
     from_switch: bool,
+    live_voice: crate::live_voice::LiveVoice,
     voice_call_request_timestamp: Option<NonZeroI64>,
     voice_calling: bool,
     options_in_login: Option<OptionMessage>,
     #[cfg(not(any(target_os = "ios")))]
     pressed_modifiers: HashSet<rdev::Key>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    live_modifiers: Option<crate::live_modifiers::HeldModifiers>,
     closed: bool,
     sent_final_message: bool,
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -687,11 +690,14 @@ impl Connection<'_> {
             portable: Default::default(),
             from_switch: false,
             audio_sender: None,
+            live_voice: Default::default(),
             voice_call_request_timestamp: None,
             voice_calling: false,
             options_in_login: None,
             #[cfg(not(any(target_os = "ios")))]
             pressed_modifiers: Default::default(),
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            live_modifiers: crate::live_mode::enabled().then(Default::default),
             closed: false,
             sent_final_message: false,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -794,7 +800,16 @@ impl Connection<'_> {
 
         let mut manual_disconnect = false;
         loop {
+            let voice_status = conn.live_voice.status();
             tokio::select! {
+                message = conn.live_voice.next() => {
+                    if voice_status != conn.live_voice.status() {
+                        conn.report_live_voice();
+                    }
+                    if let Some(msg) = message {
+                        conn.send(msg).await;
+                    }
+                }
                 // biased; // video has higher priority // causing test_delay_timer failed while transferring big file
 
                 // Both end an unauthorized connection at once, not on the next timer tick:
@@ -860,6 +875,10 @@ impl Connection<'_> {
                             conn.chat_unanswered = false;
                         }
                         ipc::Data::SwitchPermission{name, enabled} => {
+                            if crate::live_mode::PAIR_ONLY && enabled &&
+                                (!conn.authorized || !matches!(name.as_str(), "keyboard" | "audio")) {
+                                continue;
+                            }
                             log::info!("Change permission {} -> {}", name, enabled);
                             // Android broadcasts these to every connection; only remote sessions use them.
                             if (&name == "keyboard" || &name == "clipboard") && !conn.is_remote() {
@@ -867,6 +886,15 @@ impl Connection<'_> {
                             }
                             if &name == "keyboard" {
                                 conn.keyboard = enabled;
+                                if !enabled {
+                                    conn.release_live_modifiers();
+                                }
+                                if crate::live_mode::enabled() {
+                                    conn.send_to_cm(ipc::Data::SwitchPermission {
+                                        name: "keyboard".to_owned(),
+                                        enabled: conn.keyboard,
+                                    });
+                                }
                                 conn.send_permission(Permission::Keyboard, enabled).await;
                                 // Until authorized, only record the value; try_sub_monitor_services subscribes from it.
                                 if let Some(s) = conn.server.upgrade().filter(|_| conn.authorized) {
@@ -893,6 +921,7 @@ impl Connection<'_> {
                                 }
                             } else if &name == "audio" {
                                 conn.audio = enabled;
+                                conn.sync_live_voice().await;
                                 conn.send_permission(Permission::Audio, enabled).await;
                                 if conn.authorized {
                                     if let Some(s) = conn.server.upgrade() {
@@ -1005,10 +1034,6 @@ impl Connection<'_> {
                                     );
                                 }
                                 _ => {
-                                    let clip = crate::clipboard_file::clear_file_size_flags_for_old_peer(
-                                        clip,
-                                        hbb_common::get_version_number(&conn.lr.version),
-                                    );
                                     allow_err!(conn.stream.send(&clip_2_msg(clip)).await);
                                 }
                             }
@@ -1053,6 +1078,10 @@ impl Connection<'_> {
                             msg.set_misc(misc);
                             conn.send(msg).await;
                         }
+                        ipc::Data::LiveVoiceCommand(action) => {
+                            conn.live_voice.command(&action);
+                            conn.report_live_voice();
+                        }
                         ipc::Data::VoiceCallResponse(accepted) => {
                             conn.handle_voice_call(accepted).await;
                         }
@@ -1071,8 +1100,6 @@ impl Connection<'_> {
                         ipc::Data::FileBlockFromCM { id, file_num, data, compressed, conn_id } => {
                             if conn_id == conn.inner.id() {
                                 conn.handle_file_block_from_cm(id, file_num, data, compressed).await;
-                                // Cancelled jobs also release their outstanding slots.
-                                conn.send_to_cm(ipc::Data::FileBlockConsumed);
                             }
                         }
                         ipc::Data::FileReadDone { id, file_num, conn_id } => {
@@ -2130,6 +2157,11 @@ impl Connection<'_> {
         }
 
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+        if self.is_remote() && crate::live_voice::enabled() {
+            platform_additions.insert(crate::live_voice::CAPABILITY.into(), json!(true));
+        }
+
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         if !platform_additions.is_empty() {
             pi.platform_additions = serde_json::to_string(&platform_additions).unwrap_or("".into());
         }
@@ -2635,7 +2667,7 @@ impl Connection<'_> {
 
     // Auto Login: the password and Return the client would otherwise type itself, typed only if a
     // check right before finds the logon or lock screen.
-    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     async fn type_auto_login_password(&self, password: String) {
         // A peer can send this at any rate, hence the throttled logs.
         let at_logon_screen = tokio::task::spawn_blocking(crate::platform::is_logon_screen)
@@ -2844,6 +2876,9 @@ impl Connection<'_> {
 
     #[inline]
     pub fn is_permission_enabled_locally(enable_prefix_option: &str) -> bool {
+        if crate::live_mode::enabled() {
+            return crate::live_mode::allows_initial_permission(enable_prefix_option);
+        }
         #[cfg(feature = "flutter")]
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
@@ -2885,6 +2920,10 @@ impl Connection<'_> {
                 if let Some(enabled) =
                     crate::get_control_permission(control_permissions.permissions, permission)
                 {
+                    // An upstream grant is not the host's per-session consent.
+                    if enabled && crate::live_mode::enabled() {
+                        return crate::live_mode::allows_initial_permission(enable_prefix_option);
+                    }
                     return enabled;
                 }
             }
@@ -3037,6 +3076,9 @@ impl Connection<'_> {
     }
 
     async fn on_message(&mut self, msg: Message) -> bool {
+        if crate::live_mode::PAIR_ONLY && !crate::live_mode::allows_message(&msg) {
+            return true;
+        }
         if let Some(message::Union::Misc(misc)) = &msg.union {
             // Move the CloseReason forward, as this message needs to be received when unauthorized, especially for kcp.
             if let Some(misc::Union::CloseReason(s)) = &misc.union {
@@ -3056,6 +3098,10 @@ impl Connection<'_> {
         }
         // After handling CloseReason messages, proceed to process other message types
         if let Some(message::Union::LoginRequest(lr)) = msg.union {
+            if crate::live_mode::PAIR_ONLY && (lr.union.is_some() || !self.stream.is_webrtc()
+                || !self.stream.is_secured() || lr.os_login.is_some()) {
+                return false;
+            }
             if !self.check_login_scope(&lr).await {
                 return false;
             }
@@ -3142,7 +3188,7 @@ impl Connection<'_> {
                 },
             );
 
-            if !crate::common::is_direct_ip_access(&lr.username) && lr.username != Config::get_id()
+            if !crate::live_mode::PAIR_ONLY && !crate::common::is_direct_ip_access(&lr.username) && lr.username != Config::get_id()
             {
                 self.send_login_error_before_close(crate::client::LOGIN_MSG_OFFLINE)
                     .await;
@@ -3191,6 +3237,14 @@ impl Connection<'_> {
                 crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y"
                     && is_logon();
 
+            if crate::live_mode::PAIR_ONLY {
+                // The host submitted the matching reply and both DTLS peers proved their keys.
+                // Preserve configured second-factor and whitelist checks.
+                self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::Click);
+                if !self.send_logon_response_and_keep_alive().await { return false; }
+                self.try_start_cm(lr.my_id, lr.my_name, self.authorized);
+                return true;
+            }
             if (password::approve_mode() == ApproveMode::Click && !allow_logon_screen_password)
                 || password::approve_mode() == ApproveMode::Both && !password::has_valid_password()
             {
@@ -3528,7 +3582,9 @@ impl Connection<'_> {
                             me.press
                         };
 
-                        if let Some(key) = key {
+                        if let Some(held) = self.live_modifiers.as_mut() {
+                            held.observe(&me, key);
+                        } else if let Some(key) = key {
                             if is_press {
                                 self.pressed_modifiers.insert(key);
                             } else {
@@ -3552,7 +3608,7 @@ impl Connection<'_> {
                     }
                     self.update_auto_disconnect_timer();
                 }
-                #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+                #[cfg(any(target_os = "windows", target_os = "macos"))]
                 Some(message::Union::OsLogin(login)) => {
                     if self.peer_keyboard_enabled() {
                         self.type_auto_login_password(login.password).await;
@@ -3866,7 +3922,6 @@ impl Connection<'_> {
                                                 include_hidden: s.include_hidden,
                                                 conn_id: self.inner.id(),
                                                 overwrite_detection: od,
-                                                pipelined: true,
                                             });
                                         } else {
                                             // Handle file reading in Connection on non-Windows
@@ -4146,7 +4201,7 @@ impl Connection<'_> {
                         _ => {}
                     },
                     Some(misc::Union::AudioFormat(format)) => {
-                        if !self.disable_audio {
+                        if !self.live_voice.linked() && !self.disable_audio {
                             // Drop the audio sender previously.
                             drop(std::mem::replace(&mut self.audio_sender, None));
                             self.audio_sender = Some(start_audio_thread());
@@ -4247,7 +4302,19 @@ impl Connection<'_> {
                     _ => {}
                 },
                 Some(message::Union::AudioFrame(frame)) => {
-                    if !self.disable_audio {
+                    if let Some((kind, data)) = crate::live_voice::parse(&frame) {
+                        if self.live_voice.linked() {
+                            self.live_voice.receive(kind, data, false);
+                        } else if kind == crate::live_voice::HELLO && data.is_empty()
+                            && self.authorized && self.is_authed_remote_conn()
+                            && !self.voice_calling && self.voice_call_request_timestamp.is_none()
+                            && crate::live_voice::enabled()
+                        {
+                            let ack = self.live_voice.accept(self.audio_enabled());
+                            self.report_live_voice();
+                            self.send(ack).await;
+                        }
+                    } else if !self.live_voice.linked() && !self.disable_audio {
                         if let Some(sender) = &self.audio_sender {
                             allow_err!(sender.send(MediaData::AudioFrame(Box::new(frame))));
                         } else {
@@ -4257,6 +4324,7 @@ impl Connection<'_> {
                         }
                     }
                 }
+                Some(message::Union::VoiceCallRequest(_)) if self.live_voice.linked() => {}
                 Some(message::Union::VoiceCallRequest(request)) => {
                     if request.is_connect {
                         self.voice_call_request_timestamp = Some(
@@ -5056,6 +5124,19 @@ impl Connection<'_> {
         }
     }
 
+    fn report_live_voice(&mut self) {
+        self.send_to_cm(Data::LiveVoiceStatus(self.live_voice.status().to_owned()));
+    }
+
+    async fn sync_live_voice(&mut self) {
+        let allowed = self.audio_enabled();
+        if self.live_voice.permission_changed(allowed) {
+            let ack = self.live_voice.accept(allowed);
+            self.report_live_voice();
+            self.send(ack).await;
+        }
+    }
+
     pub async fn handle_voice_call(&mut self, accepted: bool) {
         if let Some(ts) = self.voice_call_request_timestamp.take() {
             let msg = new_voice_call_response(ts.get(), accepted);
@@ -5129,7 +5210,7 @@ impl Connection<'_> {
         }
         if let Ok(q) = o.lock_after_session_end.enum_value() {
             if q != BoolOption::NotSet {
-                self.lock_after_session_end = q == BoolOption::Yes;
+                self.lock_after_session_end = !crate::live_mode::PAIR_ONLY && q == BoolOption::Yes;
             }
         }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -5171,6 +5252,7 @@ impl Connection<'_> {
         if let Ok(q) = o.disable_audio.enum_value() {
             if q != BoolOption::NotSet {
                 self.disable_audio = q == BoolOption::Yes;
+                self.sync_live_voice().await;
                 if let Some(s) = self.server.upgrade() {
                     if self.is_authed_view_camera_conn() {
                         if self.voice_calling || !self.audio_enabled() {
@@ -5193,7 +5275,7 @@ impl Connection<'_> {
         #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
         if let Ok(q) = o.enable_file_transfer.enum_value() {
             if q != BoolOption::NotSet {
-                self.enable_file_transfer = q == BoolOption::Yes;
+                self.enable_file_transfer = !crate::live_mode::PAIR_ONLY && q == BoolOption::Yes;
                 #[cfg(target_os = "windows")]
                 self.send_to_cm(ipc::Data::ClipboardFileEnabled(
                     self.file_transfer_enabled(),
@@ -5227,6 +5309,9 @@ impl Connection<'_> {
         if let Ok(q) = o.disable_keyboard.enum_value() {
             if q != BoolOption::NotSet {
                 self.disable_keyboard = q == BoolOption::Yes;
+                if self.disable_keyboard {
+                    self.release_live_modifiers();
+                }
                 if let Some(s) = self.server.upgrade() {
                     s.write().unwrap().subscribe(
                         super::clipboard_service::NAME,
@@ -5248,7 +5333,7 @@ impl Connection<'_> {
             }
         }
         // For compatibility with old versions ( < 1.2.4 ).
-        if hbb_common::get_version_number(&self.lr.version)
+        if !crate::live_mode::PAIR_ONLY && hbb_common::get_version_number(&self.lr.version)
             < hbb_common::get_version_number("1.2.4")
         {
             if let Ok(q) = o.privacy_mode.enum_value() {
@@ -5564,7 +5649,11 @@ impl Connection<'_> {
         //
         // We can add a (Vec<conn_id>, input device) to avoid this.
         // But it's not necessary now and we have to consider two audio services(client, server).
-        crate::audio_service::set_voice_call_input_device(None, true);
+        if self.live_voice.linked() {
+            self.live_voice = Default::default();
+        } else {
+            crate::audio_service::set_voice_call_input_device(None, true);
+        }
         log::info!("#{} Connection closed: {}", self.inner.id(), reason);
         if lock
             && self.lock_after_session_end
@@ -5684,7 +5773,7 @@ impl Connection<'_> {
         let mut block = FileTransferBlock::new();
         block.id = id;
         block.file_num = file_num;
-        block.data = data;
+        block.data = data.to_vec().into();
         block.compressed = compressed;
 
         let mut msg = Message::new();
@@ -5971,8 +6060,22 @@ impl Connection<'_> {
         }
     }
 
+    fn release_live_modifiers(&mut self) {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if let Some(held) = self.live_modifiers.as_mut() {
+            // Use the same FIFO as key-down, including the Windows portable input path.
+            for event in held.releases() {
+                if self.tx_input.send(MessageInput::Key((event, false))).is_err() {
+                    log::warn!("Input worker closed before modifier release");
+                    break;
+                }
+            }
+        }
+    }
+
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn release_pressed_modifiers(&mut self) {
+        self.release_live_modifiers();
         for modifier in self.pressed_modifiers.iter() {
             rdev::simulate(&rdev::EventType::KeyRelease(*modifier)).ok();
         }
@@ -7105,6 +7208,14 @@ pub fn get_control_permission_state(
     permission: hbb_common::rendezvous_proto::control_permissions::Permission,
     disable_if_has_disabled: bool,
 ) -> Option<bool> {
+    use hbb_common::rendezvous_proto::control_permissions::Permission as ControlPermission;
+    if matches!(
+        permission,
+        ControlPermission::file | ControlPermission::remote_modify
+    ) && crate::live_mode::enabled()
+    {
+        return Some(false);
+    }
     let control_permissions = CONTROL_PERMISSIONS_ARRAY.lock().unwrap();
     let mut has_enable = false;
     let mut has_disable = false;
@@ -7480,6 +7591,31 @@ fn ip_whitelist_entries(option: &str) -> Vec<String> {
 mod test {
     #[allow(unused)]
     use super::*;
+
+    #[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
+    #[test]
+    fn live_mode_respects_denials_and_requires_local_control_grants() {
+        use hbb_common::rendezvous_proto::control_permissions::Permission as Control;
+        let policy = |p: Control, value: u64| {
+            Some(ControlPermissions {
+                permissions: value << (2 * p.value()),
+                ..Default::default()
+            })
+        };
+        for (option, permission) in [
+            (keys::OPTION_ENABLE_KEYBOARD, Control::keyboard),
+            (keys::OPTION_ENABLE_CLIPBOARD, Control::clipboard),
+            (keys::OPTION_ENABLE_FILE_TRANSFER, Control::file),
+        ] {
+            assert!(!Connection::permission(option, &None));
+            assert!(!Connection::permission(option, &policy(permission, 2)));
+        }
+        assert!(Connection::permission(keys::OPTION_ENABLE_AUDIO, &None));
+        assert!(!Connection::permission(
+            keys::OPTION_ENABLE_AUDIO,
+            &policy(Control::audio, 1)
+        ));
+    }
 
     // The registry is process-global and the harness runs tests in parallel threads, so every
     // test that admits connections holds this first; a poisoned lock is still a lock.

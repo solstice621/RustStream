@@ -243,9 +243,6 @@ pub enum FS {
         include_hidden: bool,
         conn_id: i32,
         overwrite_detection: bool,
-        /// Older local servers do not return FileBlockConsumed.
-        #[serde(default)]
-        pipelined: bool,
     },
     CancelRead {
         id: i32,
@@ -429,6 +426,8 @@ pub enum Data {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     SwitchSidesBack,
     UrlLink(String),
+    LiveVoiceCommand(String),
+    LiveVoiceStatus(String),
     VoiceCallIncoming,
     StartVoiceCall,
     VoiceCallResponse(bool),
@@ -475,8 +474,6 @@ pub enum Data {
         compressed: bool,
         conn_id: i32,
     },
-    /// The local connection has sent or discarded one CM block.
-    FileBlockConsumed,
     /// File read completed successfully
     FileReadDone {
         id: i32,
@@ -688,10 +685,6 @@ pub(crate) async fn start_with_listener(postfix: &str, mut incoming: Incoming) {
                                     #[cfg(any(target_os = "linux", target_os = "macos"))]
                                     if postfix == crate::POSTFIX_SERVICE {
                                         if matches!(&data, Data::SyncConfig(_)) {
-                                            #[cfg(target_os = "macos")]
-                                            if !ipc_auth::is_active_sync_peer(&stream) {
-                                                break;
-                                            }
                                             if let Err(err) = unix_credentials::verify_sync_client(&stream).await {
                                                 ipc_auth::log_rejected_sync_client(err);
                                                 break;
@@ -1582,12 +1575,6 @@ fn running_server_uids_for_current_exe() -> ResultType<Vec<u32>> {
         server_uids.push(uid);
     }
     Ok(server_uids)
-}
-
-/// Whether this non-root process's user has the console, so root's service syncs config with it.
-#[cfg(target_os = "macos")]
-pub(crate) fn is_current_user_active() -> bool {
-    active_uid() == Some(unsafe { hbb_common::libc::geteuid() })
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

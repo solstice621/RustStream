@@ -78,6 +78,7 @@ pub struct Remote<T: InvokeUiSession> {
     sender: mpsc::UnboundedSender<Data>,
     // Stop sending local audio to remote client.
     stop_voice_call_sender: Option<std::sync::mpsc::Sender<()>>,
+    live_voice: crate::live_voice::LiveVoice,
     voice_call_request_timestamp: Option<NonZeroI64>,
     read_jobs: Vec<fs::TransferJob>,
     write_jobs: Vec<fs::TransferJob>,
@@ -148,6 +149,7 @@ impl<T: InvokeUiSession> Remote<T> {
             data_count: Arc::new(AtomicUsize::new(0)),
             video_format: CodecFormat::Unknown,
             stop_voice_call_sender: None,
+            live_voice: Default::default(),
             voice_call_request_timestamp: None,
             elevation_requested: false,
             peer_info: Default::default(),
@@ -291,7 +293,16 @@ impl<T: InvokeUiSession> Remote<T> {
                 let mut peer_gone = false;
 
                 loop {
+                    let voice_status = self.live_voice.status();
                     tokio::select! {
+                        message = self.live_voice.next() => {
+                            if voice_status != self.live_voice.status() {
+                                self.handler.on_live_voice(self.live_voice.status());
+                            }
+                            if let Some(msg) = message {
+                                allow_err!(peer.send(&msg).await);
+                            }
+                        }
                         res = peer.next() => {
                             if let Some(res) = res {
                                 match res {
@@ -426,6 +437,10 @@ impl<T: InvokeUiSession> Remote<T> {
                     }
                 }
                 log::debug!("Exit io_loop of id={}", self.handler.get_id());
+                if self.live_voice.linked() {
+                    self.live_voice = Default::default();
+                    self.handler.on_live_voice("");
+                }
                 // Stop client audio server.
                 if let Some(s) = self.stop_voice_call_sender.take() {
                     s.send(()).ok();
@@ -538,11 +553,6 @@ impl<T: InvokeUiSession> Remote<T> {
                         if matches!(&clip, clipboard::ClipboardFile::FormatList { .. }) {
                             self.initial_clipboard_pending = false;
                         }
-                        #[cfg(target_os = "windows")]
-                        let clip = crate::clipboard_file::clear_file_size_flags_for_old_peer(
-                            clip,
-                            self.handler.lc.read().unwrap().version,
-                        );
                         let msg = crate::clipboard_file::clip_2_msg(clip);
                         allow_err!(peer.send(&msg).await);
                     }
@@ -1367,6 +1377,11 @@ impl<T: InvokeUiSession> Remote<T> {
                 allow_err!(peer.send(&msg).await);
                 self.elevation_requested = true;
             }
+            Data::LiveVoice(action) => {
+                self.live_voice.command(&action);
+                self.handler.on_live_voice(self.live_voice.status());
+            }
+            Data::NewVoiceCall if self.live_voice.linked() => {}
             Data::NewVoiceCall => {
                 let msg = new_voice_call_request(true);
                 // Save the voice call request timestamp for the further validation.
@@ -1793,6 +1808,14 @@ impl<T: InvokeUiSession> Remote<T> {
                             if !self.check_terminal_support(&peer_version) {
                                 self.handler.lc.write().unwrap().handle_peer_info(&pi);
                                 return false;
+                            }
+                        }
+                        if self.handler.is_default() && self.stop_voice_call_sender.is_none()
+                            && self.voice_call_request_timestamp.is_none()
+                        {
+                            if let Some(hello) = self.live_voice.offer(&pi.platform_additions) {
+                                self.handler.on_live_voice(self.live_voice.status());
+                                allow_err!(peer.send(&hello).await);
                             }
                         }
                         self.handler.handle_peer_info(pi);
@@ -2507,7 +2530,13 @@ impl<T: InvokeUiSession> Remote<T> {
                     self.handler.handle_test_delay(t, peer).await;
                 }
                 Some(message::Union::AudioFrame(frame)) => {
-                    if !self.handler.lc.read().unwrap().disable_audio.v {
+                    if let Some((kind, data)) = crate::live_voice::parse(&frame) {
+                        let old = self.live_voice.status();
+                        self.live_voice.receive(kind, data, true);
+                        if old != self.live_voice.status() {
+                            self.handler.on_live_voice(self.live_voice.status());
+                        }
+                    } else if !self.handler.lc.read().unwrap().disable_audio.v {
                         self.audio_sender
                             .send(MediaData::AudioFrame(Box::new(frame)))
                             .ok();

@@ -22,9 +22,10 @@ import '../../models/platform_model.dart';
 import '../../desktop/widgets/material_mod_popup_menu.dart' as mod_menu;
 
 class OnlineStatusWidget extends StatefulWidget {
-  const OnlineStatusWidget({Key? key, this.onSvcStatusChanged})
+  const OnlineStatusWidget({Key? key, this.onSvcStatusChanged, this.studio = false})
       : super(key: key);
 
+  final bool studio;
   final VoidCallback? onSvcStatusChanged;
 
   @override
@@ -66,6 +67,25 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
   @override
   Widget build(BuildContext context) {
     final isIncomingOnly = bind.isIncomingOnly();
+    if (widget.studio) {
+      return Obx(() {
+        final stopped = _svcStopped.value;
+        final status = stateGlobal.svcStatus.value;
+        final ready = !stopped && status == SvcStatus.ready;
+        final color = ready ? const Color(0xff73efc1) : const Color(0xffffc188);
+        final label = stopped ? 'Start service' : ready ? 'Ready'
+            : status == SvcStatus.connecting ? 'Connecting...' : 'not_ready_status';
+        return TextButton.icon(
+          onPressed: stopped ? () => start_service(true) : null,
+          style: TextButton.styleFrom(
+            foregroundColor: color, disabledForegroundColor: color,
+            backgroundColor: color.withAlpha(30), disabledBackgroundColor: color.withAlpha(30),
+            minimumSize: const Size(0,26), tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            padding: const EdgeInsets.symmetric(horizontal:10,vertical:4)),
+          icon: Icon(stopped ? Icons.play_arrow : Icons.circle, size: stopped ? 14 : 7),
+          label: Text(translate(label),style:const TextStyle(fontSize:12,fontWeight:FontWeight.w600)));
+      });
+    }
     startServiceWidget() => Offstage(
           offstage: !_svcStopped.value,
           child: InkWell(
@@ -133,7 +153,7 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
             if (!isIncomingOnly) startServiceWidget(),
             // ready && public
             // No need to show the guide if is custom client.
-            if (!isIncomingOnly) setupServerWidget(),
+            if (!isIncomingOnly && !(isMacOS || isWindows)) setupServerWidget(),
           ],
         );
 
@@ -189,7 +209,8 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
 
 /// Connection page for connecting to a remote peer.
 class ConnectionPage extends StatefulWidget {
-  const ConnectionPage({Key? key}) : super(key: key);
+  const ConnectionPage({Key? key, this.studio = false}) : super(key: key);
+  final bool studio;
 
   @override
   State<ConnectionPage> createState() => _ConnectionPageState();
@@ -378,16 +399,26 @@ class _ConnectionPageState extends State<ConnectionPage>
   /// UI for the remote ID TextField.
   /// Search for a peer.
   Widget _buildRemoteIDTextField(BuildContext context) {
+    final studio = widget.studio;
     var w = Container(
       width: 320 + 20 * 2,
       padding: const EdgeInsets.fromLTRB(20, 24, 20, 22),
       decoration: BoxDecoration(
           borderRadius: const BorderRadius.all(Radius.circular(13)),
-          border: Border.all(color: Theme.of(context).colorScheme.background)),
+          color: studio ? Theme.of(context).cardColor : null,
+          border: Border.all(color: studio ? Theme.of(context).dividerColor : Theme.of(context).colorScheme.background)),
       child: Ink(
         child: Column(
           children: [
-            getConnectionPageTitle(context, false).marginOnly(bottom: 15),
+            if (studio)
+              Row(children: [
+                Icon(Icons.grid_view_rounded, size: 19, color: Theme.of(context).colorScheme.primary),
+                const SizedBox(width: 10),
+                Expanded(child: Text(translate('More tools'),style:const TextStyle(fontSize: 17,fontWeight:FontWeight.w700))),
+                Tooltip(message:translate('id_input_tip'),child:const Icon(Icons.help_outline_rounded,size:17)),
+              ]).marginOnly(bottom: 15)
+            else
+              getConnectionPageTitle(context, false).marginOnly(bottom: 15),
             Row(
               children: [
                 Expanded(

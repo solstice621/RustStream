@@ -235,7 +235,6 @@ pub fn prepare_virtual_display(
     {
         return Ok(None);
     }
-    win_virtual_display::record_native_resolution();
     let (tx, rx) = oneshot::channel();
     std::thread::Builder::new()
         .name("privacy-prepare".to_owned())

@@ -4,11 +4,12 @@ import 'package:dash_chat_2/dash_chat_2.dart';
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:draggable_float_widget/draggable_float_widget.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/models/live_voice_model.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
+import 'package:flutter_hbb/desktop/widgets/live_chat.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/desktop/widgets/windows_cm_window_position.dart';
-import 'package:flutter_hbb/mobile/pages/home_page.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:get/get.dart';
@@ -60,6 +61,15 @@ class ChatModel with ChangeNotifier {
 
   OverlayEntry? chatIconOverlayEntry;
   OverlayEntry? chatWindowOverlayEntry;
+  final liveVoice = ''.obs;
+
+  Future<void> voiceCommand(String action) => bind.sessionSetCommon(
+      sessionId: sessionId, key: 'live-voice', value: action);
+
+  Future<void> toggleMic() => toggleLiveMic(() => liveVoice.value, voiceCommand);
+
+  LiveChatController? _liveChat;
+  LiveChatController? get liveChat => _liveChat;
 
   bool isConnManager = false;
 
@@ -109,6 +119,11 @@ class ChatModel with ChangeNotifier {
 
   void setOverlayState(BlockableOverlayState blockableOverlayState) {
     _blockableOverlayState = blockableOverlayState;
+    if (_liveChat?.value == LiveChatState.open) {
+      // A fresh overlay is installed during an Obx build. Avoid subscribing
+      // the entire remote page to the input barrier by reading it here.
+      _blockableOverlayState.middleBlocked.value = true;
+    }
 
     _blockableOverlayState.addMiddleBlockedListener((v) {
       if (!v) {
@@ -267,6 +282,11 @@ class ChatModel with ChangeNotifier {
           chatWindowOverlayEntry == null);
 
   toggleChatOverlay({Offset? chatInitPos, bool requestSoftKeyboard = true}) {
+    final sidebar = _liveChat;
+    if (sidebar != null) {
+      sidebar.toggle();
+      return;
+    }
     if (_isChatOverlayHide()) {
       if (!isMobile) gFFI.invokeMethod("enable_soft_keyboard", true);
       if (!(isDesktop || isWebDesktop)) {
@@ -409,8 +429,12 @@ class ChatModel with ChangeNotifier {
     if (!isDesktop && chatIconOverlayEntry == null) {
       showChatIconOverlay();
     }
-    // show chat page
-    await showChatPage(messagekey);
+    final sidebar = _liveChat;
+    if (messagekey.isOut && sidebar != null) {
+      sidebar.receive();
+    } else {
+      await showChatPage(messagekey);
+    }
     late final ChatUser chatUser;
     if (id == clientModeID) {
       chatUser = ChatUser(
@@ -425,10 +449,10 @@ class ChatModel with ChangeNotifier {
               .indexWhere((e) => e.key == session.id);
           final notSelected =
               index >= 0 && tabController.state.value.selected != index;
-          // minisized: top and switch tab
-          // not minisized: add count
-          if (await WindowController.fromWindowId(stateGlobal.windowId)
-              .isMinimized()) {
+          // A live message must not restore the window or select another tab.
+          if (sidebar == null &&
+              await WindowController.fromWindowId(stateGlobal.windowId)
+                  .isMinimized()) {
             windowOnTop(stateGlobal.windowId);
             if (notSelected) {
               tabController.jumpTo(index);
@@ -457,12 +481,9 @@ class ChatModel with ChangeNotifier {
         } else {
           parent.target?.serverModel.jumpTo(id);
         }
-      } else {
-        if (HomePage.homeKey.currentState?.isChatPageCurrentTab != true ||
-            _currentKey != messagekey) {
-          client.unreadChatMessageCount.value += 1;
-          mobileUpdateUnreadSum();
-        }
+      } else if (_currentKey != messagekey) {
+        client.unreadChatMessageCount.value += 1;
+        mobileUpdateUnreadSum();
       }
       chatUser = ChatUser(id: client.peerId, firstName: client.name);
     }
@@ -555,12 +576,23 @@ class ChatModel with ChangeNotifier {
   }
 
   close() {
+    liveVoice.value = '';
+    _liveChat?.dispose();
+    _liveChat = null;
     hideChatIconOverlay();
     hideChatWindowOverlay();
     notifyListeners();
   }
 
   resetClientMode() {
+    if ((isWindows || isMacOS) &&
+        mainGetBoolOptionSync(kOptionLiveModeDefault)) {
+      _liveChat = LiveChatController(
+        inputNode: inputNode,
+        blockRemoteInput: (blocked) =>
+            _blockableOverlayState.setMiddleBlocked(blocked),
+      );
+    }
     _messages[clientModeID]?.clear();
   }
 

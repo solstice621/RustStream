@@ -702,6 +702,7 @@ impl Drop for CheckTestNatType {
 }
 
 pub fn test_nat_type() {
+    if crate::live_mode::PAIR_ONLY { return; }
     test_ipv6_sync();
     use std::sync::atomic::{AtomicBool, Ordering};
     std::thread::spawn(move || {
@@ -798,6 +799,7 @@ async fn test_nat_type_() -> ResultType<bool> {
 }
 
 pub async fn get_rendezvous_server(ms_timeout: u64) -> (String, Vec<String>, bool) {
+    if crate::live_mode::PAIR_ONLY { return Default::default(); }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let (mut a, mut b) = get_rendezvous_server_(ms_timeout);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -879,6 +881,7 @@ async fn test_rendezvous_server_() {
 }
 
 pub fn test_rendezvous_server() {
+    if crate::live_mode::PAIR_ONLY { return; }
     std::thread::spawn(test_rendezvous_server_);
 }
 
@@ -1067,6 +1070,7 @@ pub fn is_modifier(evt: &KeyEvent) -> bool {
 }
 
 pub fn check_software_update() {
+    if crate::live_mode::PAIR_ONLY { return; }
     if is_custom_client() {
         return;
     }
@@ -1186,6 +1190,7 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
 // Because the url is always `https://api.rustdesk.com/version/latest`.
 #[tokio::main(flavor = "current_thread")]
 pub async fn do_check_software_update() -> hbb_common::ResultType<()> {
+    if crate::live_mode::PAIR_ONLY { return Ok(()); }
     let (request, url) =
         hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_CLIENT.to_string());
     let proxy_conf = Config::get_socks();
@@ -1277,6 +1282,7 @@ pub fn get_custom_rendezvous_server(custom: String) -> String {
 
 #[inline]
 pub fn get_api_server(api: String, custom: String) -> String {
+    if crate::live_mode::PAIR_ONLY { return String::new(); }
     if Config::no_register_device() {
         return "".to_owned();
     }
@@ -1462,6 +1468,7 @@ fn tcp_proxy_log_target(url: &str) -> String {
 
 #[inline]
 fn get_tcp_proxy_addr() -> String {
+    if crate::live_mode::PAIR_ONLY { return String::new(); }
     check_port(Config::get_rendezvous_server(), RENDEZVOUS_PORT)
 }
 
@@ -2466,6 +2473,7 @@ pub fn create_symmetric_key_msg(their_pk_b: [u8; 32]) -> (Bytes, Bytes, secretbo
 
 #[inline]
 pub fn using_public_server() -> bool {
+    if crate::live_mode::PAIR_ONLY { return false; }
     crate::get_custom_rendezvous_server(get_option("custom-rendezvous-server")).is_empty()
 }
 
@@ -2516,6 +2524,13 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 }
 
 pub fn load_custom_client() {
+    #[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
+    {
+        // The desktop runner and service must agree before opening config files or IPC.
+        *config::APP_NAME.write().unwrap() = "RustStream".to_owned();
+        crate::live_mode::viewer_defaults(&mut config::DEFAULT_DISPLAY_SETTINGS.write().unwrap());
+        crate::pairing::policy();
+    }
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());

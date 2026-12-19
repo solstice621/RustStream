@@ -45,7 +45,11 @@ fn make_tray() -> hbb_common::ResultType<()> {
     {
         icon = include_bytes!("../res/mac-tray-dark-x2.png"); // use as template, so color is not important
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(windows, feature = "flutter"))]
+    {
+        icon = include_bytes!("../res/ruststream-tray.ico");
+    }
+    #[cfg(not(any(target_os = "macos", all(windows, feature = "flutter"))))]
     {
         icon = include_bytes!("../res/tray-icon.ico");
     }

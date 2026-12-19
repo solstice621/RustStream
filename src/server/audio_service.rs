@@ -62,6 +62,10 @@ pub fn set_voice_call_input_device(device: Option<String>, set_if_present: bool)
 
 #[inline]
 fn get_audio_input() -> String {
+    if crate::live_mode::enabled() {
+        // A saved RustDesk input may be a microphone. Only use one on an accepted call.
+        return get_voice_call_input_device().unwrap_or_default();
+    }
     VOICE_CALL_INPUT_DEVICE
         .lock()
         .unwrap()
@@ -195,6 +199,8 @@ mod audio_capture;
 mod audio_capture_error;
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
 mod audio_capture_queue;
+#[cfg(all(target_os = "macos", feature = "flutter", feature = "screencapturekit"))]
+mod live_system_audio;
 
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
 mod cpal_impl {
@@ -223,7 +229,8 @@ mod cpal_impl {
     }
 
     struct ActiveCaptureStream {
-        stream: Option<Box<dyn StreamTrait>>,
+        // Both backends stop on drop, before the encoder worker is released.
+        stream: Option<Box<dyn std::any::Any>>,
         format: Arc<Message>,
         _encoder_worker: audio_capture_queue::CaptureEncoderWorker,
         errors: CaptureErrorHandler,
@@ -382,6 +389,9 @@ mod cpal_impl {
             return get_audio_input(&audio_input);
         }
         if !is_screen_capture_kit_available() {
+            if crate::live_mode::enabled() {
+                bail!("ScreenCaptureKit unavailable for system audio");
+            }
             return get_audio_input("");
         }
         let device = HOST_SCREEN_CAPTURE_KIT
@@ -429,6 +439,9 @@ mod cpal_impl {
     #[cfg(not(any(windows, feature = "screencapturekit")))]
     fn get_device() -> ResultType<(Device, SupportedStreamConfig)> {
         let audio_input = super::get_audio_input();
+        if audio_input.is_empty() && crate::live_mode::enabled() {
+            bail!("System audio requires a build with ScreenCaptureKit");
+        }
         get_audio_input(&audio_input)
     }
 
@@ -473,6 +486,24 @@ mod cpal_impl {
 
     fn play(sp: &GenericService) -> ResultType<ActiveCaptureStream> {
         use cpal::SampleFormat::*;
+        #[cfg(all(target_os = "macos", feature = "flutter", feature = "screencapturekit"))]
+        if crate::live_mode::enabled() && super::get_audio_input().is_empty() {
+            let config = audio_capture_queue::CaptureEncoderConfig {
+                loopback: true,
+                sample_rate: 48000,
+                encode_channel: Stereo,
+                max_packet_samples: 960,
+            };
+            let (sender, worker) = audio_capture_queue::start_capture_encoder(config, sp.clone())?;
+            let errors = CaptureErrorHandler::default();
+            let stream = super::live_system_audio::Stream::start(sender, errors.clone())?;
+            return Ok(ActiveCaptureStream {
+                stream: Some(Box::new(stream)),
+                format: Arc::new(create_format_msg(48000, 2)),
+                _encoder_worker: worker,
+                errors,
+            });
+        }
         let (device, config) = get_device()?;
         let sp = sp.clone();
         // Sample rate must be one of 8000, 12000, 16000, 24000, or 48000.
@@ -492,6 +523,8 @@ mod cpal_impl {
         let max_channels = config.channels().max(ch as u16);
         let (_, max_packet_samples) = capture_packet_layout(sample_rate, max_channels)?;
         let encoder_config = audio_capture_queue::CaptureEncoderConfig {
+            #[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
+            loopback: crate::live_mode::enabled() && super::get_audio_input().is_empty(),
             sample_rate,
             encode_channel: ch,
             max_packet_samples,

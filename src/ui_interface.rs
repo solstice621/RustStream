@@ -173,10 +173,6 @@ pub fn refresh_options() {
 pub fn get_option<T: AsRef<str>>(key: T) -> String {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        // The standalone server receives config updates over IPC but never syncs the UI cache.
-        if crate::is_server() {
-            return Config::get_option(key.as_ref());
-        }
         let map = OPTIONS.lock().unwrap();
         if let Some(v) = map.get(key.as_ref()) {
             v.to_owned()
@@ -774,7 +770,7 @@ pub fn is_can_input_monitoring(_prompt: bool) -> bool {
 pub fn get_error() -> String {
     #[cfg(target_os = "linux")]
     {
-        let dtype = crate::platform::linux::get_display_server_cached();
+        let dtype = crate::platform::linux::get_display_server();
         if crate::platform::linux::DISPLAY_SERVER_WAYLAND == dtype {
             return crate::server::wayland::common_get_error();
         }
@@ -1560,6 +1556,7 @@ pub async fn change_id_shared(id: String, old_id: String) -> String {
 }
 
 pub async fn change_id_shared_(id: String, old_id: String) -> &'static str {
+    if crate::live_mode::PAIR_ONLY { return "Pairing required"; }
     if !hbb_common::is_valid_custom_id(&id) {
         log::debug!(
             "debugging invalid id: \"{id}\", len: {}, base64: \"{}\"",

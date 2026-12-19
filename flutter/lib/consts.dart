@@ -111,6 +111,7 @@ const String kOptionAllowDrmCapture = "allow-drm-capture";
 const String kOptionHideRecordingButton = "hide-recording-button";
 const String kOptionVideoSaveDirectory = "video-save-directory";
 const String kOptionAccessMode = "access-mode";
+const String kOptionLiveModeDefault = "live-mode-default";
 const String kOptionEnableKeyboard = "enable-keyboard";
 // "Settings -> Security -> Permissions"
 const String kOptionEnableRemotePrinter = "enable-remote-printer";

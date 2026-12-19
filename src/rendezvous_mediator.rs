@@ -313,6 +313,10 @@ impl RendezvousMediator {
     }
 
     pub async fn start_all() {
+        if crate::live_mode::PAIR_ONLY {
+            // Keep local IPC alive. Only the foreground Studio can accept a paired stream.
+            return std::future::pending::<()>().await;
+        }
         crate::test_nat_type();
         if config::is_outgoing_only() {
             loop {

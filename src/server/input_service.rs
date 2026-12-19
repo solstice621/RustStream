@@ -761,14 +761,7 @@ pub async fn setup_uinput(minx: i32, maxx: i32, miny: i32, maxy: i32) -> ResultT
 
     let keyboard = super::uinput::client::UInputKeyboard::new().await?;
     log::info!("UInput keyboard created");
-    let mouse = match super::uinput::client::UInputMouse::new().await {
-        Ok(mouse) => mouse,
-        Err(err) => {
-            // Dropping the keyboard's idle runtime in this async context would panic.
-            keyboard.shutdown_background();
-            return Err(err);
-        }
-    };
+    let mouse = super::uinput::client::UInputMouse::new().await?;
     log::info!("UInput mouse created");
 
     let mut en = ENIGO.lock().unwrap();
@@ -1542,10 +1535,6 @@ pub async fn lock_screen() {
         // xdg_screensaver lock not work on Linux from our service somehow
         // loginctl lock-session also not work, they both work run rustdesk from cmd
         std::thread::spawn(|| {
-            // At a lock screen or greeter, Super+L types `l` into its password field.
-            if crate::platform::is_logon_screen() {
-                return;
-            }
             let mut key_event = KeyEvent::new();
 
             key_event.set_chr('l' as _);

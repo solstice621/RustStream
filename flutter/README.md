@@ -1,16 +1,5 @@
-# flutter_hbb
+# RustStream Flutter Desktop
 
-A new Flutter project.
+Flutter desktop frontend for RustStream (Windows x64 and macOS arm64/x64).
 
-## Getting Started
-
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples and guidance on mobile development, and a full API reference.
+See the repository root [README.md](../README.md) for environment setup, build patches, packaging, and test commands.

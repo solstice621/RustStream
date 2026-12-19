@@ -30,21 +30,11 @@ import 'package:window_size/window_size.dart' as window_size;
 
 import '../consts.dart';
 import 'common/widgets/overlay.dart';
-import 'mobile/pages/file_manager_page.dart';
-import 'mobile/pages/remote_page.dart';
-import 'mobile/pages/view_camera_page.dart';
-import 'mobile/pages/terminal_page.dart';
-import 'desktop/pages/remote_page.dart' as desktop_remote;
-import 'desktop/pages/file_manager_page.dart' as desktop_file_manager;
-import 'desktop/pages/view_camera_page.dart' as desktop_view_camera;
-import 'package:flutter_hbb/desktop/widgets/remote_toolbar.dart';
 import 'models/model.dart';
 import 'models/platform_model.dart';
 
-import 'package:flutter_hbb/native/win32.dart'
-    if (dart.library.html) 'package:flutter_hbb/web/win32.dart';
-import 'package:flutter_hbb/native/common.dart'
-    if (dart.library.html) 'package:flutter_hbb/web/common.dart';
+import 'package:flutter_hbb/native/win32.dart';
+import 'package:flutter_hbb/native/common.dart';
 import 'package:flutter_hbb/utils/http_service.dart' as http;
 
 final globalKey = GlobalKey<NavigatorState>();
@@ -1906,8 +1896,8 @@ Future _saveSessionWindowPosition(WindowType windowType, int windowId,
           id: peerId, k: windowFramePrefix + windowType.name);
       var lpos = LastWindowPosition.loadFromString(peerPos);
       return LastWindowPosition(
-              lpos?.width ?? pos.width,
-              lpos?.height ?? pos.height,
+              lpos?.width ?? pos.offsetWidth,
+              lpos?.height ?? pos.offsetHeight,
               lpos?.offsetWidth ?? pos.offsetWidth,
               lpos?.offsetHeight ?? pos.offsetHeight,
               isMaximized,
@@ -1972,9 +1962,8 @@ Future<Offset?> _adjustRestoreMainWindowOffset(
   double? left,
   double? top,
   double? width,
-  double? height, {
-  bool yFromPrimaryTop = false,
-}) async {
+  double? height,
+) async {
   if (left == null || top == null || width == null || height == null) {
     return null;
   }
@@ -1982,11 +1971,7 @@ Future<Offset?> _adjustRestoreMainWindowOffset(
   if (isDesktop || isWebDesktop) {
     final screens = await window_size.getScreenList();
     if (screens.isNotEmpty) {
-      var windowRect = Rect.fromLTWH(left, top, width, height);
-      if (yFromPrimaryTop) {
-        // window_size measures y from the top of the highest display.
-        windowRect = windowRect.translate(0, screens.first.frame.top);
-      }
+      final windowRect = Rect.fromLTWH(left, top, width, height);
       bool isVisible = false;
       for (final screen in screens) {
         final intersection = windowRect.intersect(screen.visibleFrame);
@@ -2103,9 +2088,6 @@ Future<bool> restoreWindowPosition(WindowType type,
     lpos.offsetHeight,
     size.width,
     size.height,
-    // On macOS window_manager measures y from the top of the primary display
-    // (NSScreen.screens[0]); sub windows use desktop_multi_window instead.
-    yFromPrimaryTop: isMacOS && type == WindowType.Main,
   );
   debugPrint(
       "restore lpos: ${size.width}/${size.height}, offset:${offsetLeftTop?.dx}/${offsetLeftTop?.dy}, isMaximized: ${lpos.isMaximized}, isFullscreen: ${lpos.isFullscreen}");
@@ -2667,105 +2649,6 @@ connect(BuildContext context, String id,
         'loginMethod': loginMethod,
       });
     }
-  } else {
-    if (isFileTransfer) {
-      if (isWeb) {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (BuildContext context) =>
-                desktop_file_manager.FileManagerPage(
-                    id: id,
-                    loginMethod: loginMethod,
-                    password: password,
-                    isSharedPassword: isSharedPassword),
-          ),
-        );
-      } else {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (BuildContext context) => FileManagerPage(
-                id: id,
-                loginMethod: loginMethod,
-                password: password,
-                isSharedPassword: isSharedPassword,
-                forceRelay: forceRelay),
-          ),
-        );
-      }
-    } else if (isViewCamera) {
-      if (isWeb) {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (BuildContext context) =>
-                desktop_view_camera.ViewCameraPage(
-              key: ValueKey(id),
-              id: id,
-              loginMethod: loginMethod,
-              toolbarState: ToolbarState(),
-              password: password,
-              isSharedPassword: isSharedPassword,
-            ),
-          ),
-        );
-      } else {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (BuildContext context) => ViewCameraPage(
-                id: id,
-                loginMethod: loginMethod,
-                password: password,
-                isSharedPassword: isSharedPassword,
-                forceRelay: forceRelay),
-          ),
-        );
-      }
-    } else if (isTerminal) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (BuildContext context) => TerminalPage(
-            id: id,
-            loginMethod: loginMethod,
-            password: password,
-            isSharedPassword: isSharedPassword,
-            forceRelay: forceRelay,
-          ),
-        ),
-      );
-    } else {
-      if (isWeb) {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (BuildContext context) => desktop_remote.RemotePage(
-              key: ValueKey(id),
-              id: id,
-              loginMethod: loginMethod,
-              toolbarState: ToolbarState(),
-              password: password,
-              isSharedPassword: isSharedPassword,
-            ),
-          ),
-        );
-      } else {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (BuildContext context) => RemotePage(
-                id: id,
-                loginMethod: loginMethod,
-                password: password,
-                isSharedPassword: isSharedPassword,
-                forceRelay: forceRelay),
-          ),
-        );
-      }
-    }
-    stateGlobal.isInMainPage = false;
   }
 
   FocusScopeNode currentFocus = FocusScope.of(context);
@@ -2956,22 +2839,6 @@ int getWindowsTargetBuildNumber() {
   return getWindowsTargetBuildNumber_();
 }
 
-/// Get the lines a wheel notch scrolls on Windows.
-///
-/// [Note]
-/// Please use this function wrapped with `Platform.isWindows`.
-int getWindowsWheelScrollLines() {
-  return getWheelScrollLines_();
-}
-
-/// Whether GTK runs on an X server (X11 or XWayland) rather than on Wayland.
-///
-/// [Note]
-/// Please use this function wrapped with `isLinux`.
-bool isLinuxGdkX11() {
-  return isGdkX11Display_();
-}
-
 /// Indicating we need to use compatible ui mode.
 ///
 /// [Conditions]
@@ -3085,6 +2952,16 @@ int versionCmp(String v1, String v2) {
 }
 
 String getWindowName({WindowType? overrideType}) {
+  if (!isWeb && (isMacOS || isWindows) &&
+      mainGetBoolOptionSync(kOptionLiveModeDefault)) {
+    switch (overrideType ?? kWindowType) {
+      case WindowType.Main:
+      case WindowType.RemoteDesktop:
+        return 'RustStream';
+      default:
+        break;
+    }
+  }
   final name = bind.mainGetAppNameSync();
   switch (overrideType ?? kWindowType) {
     case WindowType.Main:

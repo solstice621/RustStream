@@ -479,6 +479,10 @@ void registerSessionShortcutActions(
   // sessionCloseVoiceCall; iOS has no audio capture implementation.
   if (!isWeb && !isIOS) {
     ffi.shortcutModel.register(kShortcutActionToggleVoiceCall, () {
+      if (ffi.chatModel.liveVoice.value.isNotEmpty) {
+        ffi.chatModel.toggleMic();
+        return;
+      }
       final status = ffi.chatModel.voiceCallStatus.value;
       if (status == VoiceCallStatus.connected ||
           status == VoiceCallStatus.waitingForResponse) {

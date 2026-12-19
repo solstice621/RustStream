@@ -4,8 +4,13 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_hbb/models/live_voice_model.dart';
+import 'package:flutter_hbb/desktop/widgets/live_voice.dart';
 import 'package:flutter_hbb/common/widgets/audio_input.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/desktop/widgets/live_control.dart';
+import 'package:flutter_hbb/desktop/widgets/stream_art.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:flutter_hbb/models/cm_file_model.dart';
@@ -162,12 +167,31 @@ class ConnectionManagerState extends State<ConnectionManager>
   @override
   void initState() {
     gFFI.serverModel.updateClientState();
+    FocusManager.instance.addEarlyKeyEventHandler(_micShortcut);
     WidgetsBinding.instance.addObserver(this);
     super.initState();
   }
 
+  KeyEventResult _micShortcut(KeyEvent event) {
+    if (!isMicShortcut(event, mac: isMacOS)) return KeyEventResult.ignored;
+    final model = gFFI.serverModel;
+    final tabs = model.tabController.state.value;
+    if (tabs.selected < 0 || tabs.selected >= tabs.tabs.length) {
+      return KeyEventResult.ignored;
+    }
+    final key = tabs.selectedTabInfo.key;
+    final client = model.clients.firstWhereOrNull((c) => c.id.toString() == key);
+    if (client == null || client.liveVoice.isEmpty || _controlPageBlock.value) {
+      return KeyEventResult.ignored;
+    }
+    model.cmHiddenTimer?.cancel();
+    _toggleHostMic(client);
+    return KeyEventResult.handled;
+  }
+
   @override
   void dispose() {
+    FocusManager.instance.removeEarlyKeyEventHandler(_micShortcut);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -377,7 +401,9 @@ Widget buildConnectionCard(Client client) {
         Expanded(
           child: Align(
             alignment: Alignment.bottomCenter,
-            child: _CmControlPanel(client: client),
+            child: _CmControlPanel(
+              client: value.clients.firstWhereOrNull((c) => c.id == client.id) ?? client,
+            ),
           ),
         )
       ],
@@ -392,7 +418,8 @@ class _AppIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       margin: EdgeInsets.symmetric(horizontal: 4.0),
-      child: loadIcon(30),
+      child: bind.mainGetAppNameSync() == 'RustStream'
+          ? const StreamMark(size: 25) : loadIcon(30),
     );
   }
 }
@@ -455,13 +482,15 @@ class _CmHeaderState extends State<_CmHeader>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final live = (isMacOS || isWindows) && client.type_() == ClientType.remote &&
+        mainGetBoolOptionSync(kOptionLiveModeDefault);
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(10.0),
         gradient: LinearGradient(
           begin: Alignment.topRight,
           end: Alignment.bottomLeft,
-          colors: [
+          colors: live ? const [Color(0xff813e45), Color(0xff31253f), streamPanel] : [
             Color(0xff00bfe1),
             Color(0xff0071ff),
           ],
@@ -666,6 +695,10 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
     final canModifyPermission =
         bind.mainGetBuildinOption(key: kOptionEnablePermChangeInAcceptWindow) !=
             'N';
+    final live = (isWindows || isMacOS) &&
+        client.type_() == ClientType.remote &&
+        client.authorized &&
+        mainGetBoolOptionSync(kOptionLiveModeDefault);
     return Container(
       width: double.infinity,
       height: 160.0,
@@ -686,11 +719,32 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Text(
-            translate("Permissions"),
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            textAlign: TextAlign.center,
-          ).marginOnly(left: 4.0, bottom: 8.0),
+          if (live)
+            DecoratedBox(
+              decoration: BoxDecoration(color: streamPanel, borderRadius: BorderRadius.circular(10)),
+              child: Theme(data: MyTheme.darkTheme, child: LiveHostControl(
+              granted: client.keyboard,
+              translate: translate,
+              onChanged: canModifyPermission
+                  ? (enabled) => checkClickTime(client.id, () {
+                        if (!mounted ||
+                            client.disconnected ||
+                            !client.authorized) {
+                          return;
+                        }
+                        bind.cmSwitchPermission(
+                            connId: client.id,
+                            name: 'keyboard',
+                            enabled: enabled);
+                      })
+                  : null,
+            )))
+          else
+            Text(
+              translate("Permissions"),
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              textAlign: TextAlign.center,
+            ).marginOnly(left: 4.0, bottom: 8.0),
           Expanded(
             child: GridView.count(
               crossAxisCount: crossAxisCount,
@@ -731,36 +785,38 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
                       ),
                     ]
                   : [
-                      buildPermissionIcon(
-                        client.keyboard,
-                        Icons.keyboard,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "keyboard",
-                              enabled: enabled);
-                          setState(() {
-                            client.keyboard = enabled;
-                          });
-                        },
-                        translate('Enable keyboard/mouse'),
-                        canModify: canModifyPermission,
-                      ),
-                      buildPermissionIcon(
-                        client.clipboard,
-                        Icons.assignment_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "clipboard",
-                              enabled: enabled);
-                          setState(() {
-                            client.clipboard = enabled;
-                          });
-                        },
-                        translate('Enable clipboard'),
-                        canModify: canModifyPermission,
-                      ),
+                      if (!live)
+                        buildPermissionIcon(
+                          client.keyboard,
+                          Icons.keyboard,
+                          (enabled) {
+                            bind.cmSwitchPermission(
+                                connId: client.id,
+                                name: "keyboard",
+                                enabled: enabled);
+                            setState(() {
+                              client.keyboard = enabled;
+                            });
+                          },
+                          translate('Enable keyboard/mouse'),
+                          canModify: canModifyPermission,
+                        ),
+                      if (!live)
+                        buildPermissionIcon(
+                          client.clipboard,
+                          Icons.assignment_rounded,
+                          (enabled) {
+                            bind.cmSwitchPermission(
+                                connId: client.id,
+                                name: "clipboard",
+                                enabled: enabled);
+                            setState(() {
+                              client.clipboard = enabled;
+                            });
+                          },
+                          translate('Enable clipboard'),
+                          canModify: canModifyPermission,
+                        ),
                       buildPermissionIcon(
                         client.audio,
                         Icons.volume_up_rounded,
@@ -776,84 +832,86 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
                         translate('Enable audio'),
                         canModify: canModifyPermission,
                       ),
-                      buildPermissionIcon(
-                        client.file,
-                        Icons.upload_file_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "file",
-                              enabled: enabled);
-                          setState(() {
-                            client.file = enabled;
-                          });
-                        },
-                        translate('Enable file copy and paste'),
-                        canModify: canModifyPermission,
-                      ),
-                      buildPermissionIcon(
-                        client.restart,
-                        Icons.restart_alt_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "restart",
-                              enabled: enabled);
-                          setState(() {
-                            client.restart = enabled;
-                          });
-                        },
-                        translate('Enable remote restart'),
-                        canModify: canModifyPermission,
-                      ),
-                      buildPermissionIcon(
-                        client.recording,
-                        Icons.videocam_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "recording",
-                              enabled: enabled);
-                          setState(() {
-                            client.recording = enabled;
-                          });
-                        },
-                        translate('Enable recording session'),
-                        canModify: canModifyPermission,
-                      ),
-                      // only windows support block input
-                      if (isWindows)
+                      if (!live) ...[
                         buildPermissionIcon(
-                          client.blockInput,
-                          Icons.block,
+                          client.file,
+                          Icons.upload_file_rounded,
                           (enabled) {
                             bind.cmSwitchPermission(
                                 connId: client.id,
-                                name: "block_input",
+                                name: "file",
                                 enabled: enabled);
                             setState(() {
-                              client.blockInput = enabled;
+                              client.file = enabled;
                             });
                           },
-                          translate('Enable blocking user input'),
+                          translate('Enable file copy and paste'),
                           canModify: canModifyPermission,
                         ),
-                      if (bind.mainSupportedPrivacyModeImpls() != '[]')
                         buildPermissionIcon(
-                          client.privacyMode,
-                          Icons.visibility_off,
+                          client.restart,
+                          Icons.restart_alt_rounded,
                           (enabled) {
                             bind.cmSwitchPermission(
                                 connId: client.id,
-                                name: "privacy_mode",
+                                name: "restart",
                                 enabled: enabled);
                             setState(() {
-                              client.privacyMode = enabled;
+                              client.restart = enabled;
                             });
                           },
-                          translate('Enable privacy mode'),
+                          translate('Enable remote restart'),
                           canModify: canModifyPermission,
-                        )
+                        ),
+                        buildPermissionIcon(
+                          client.recording,
+                          Icons.videocam_rounded,
+                          (enabled) {
+                            bind.cmSwitchPermission(
+                                connId: client.id,
+                                name: "recording",
+                                enabled: enabled);
+                            setState(() {
+                              client.recording = enabled;
+                            });
+                          },
+                          translate('Enable recording session'),
+                          canModify: canModifyPermission,
+                        ),
+                        // only windows support block input
+                        if (isWindows)
+                          buildPermissionIcon(
+                            client.blockInput,
+                            Icons.block,
+                            (enabled) {
+                              bind.cmSwitchPermission(
+                                  connId: client.id,
+                                  name: "block_input",
+                                  enabled: enabled);
+                              setState(() {
+                                client.blockInput = enabled;
+                              });
+                            },
+                            translate('Enable blocking user input'),
+                            canModify: canModifyPermission,
+                          ),
+                        if (bind.mainSupportedPrivacyModeImpls() != '[]')
+                          buildPermissionIcon(
+                            client.privacyMode,
+                            Icons.visibility_off,
+                            (enabled) {
+                              bind.cmSwitchPermission(
+                                  connId: client.id,
+                                  name: "privacy_mode",
+                                  enabled: enabled);
+                              setState(() {
+                                client.privacyMode = enabled;
+                              });
+                            },
+                            translate('Enable privacy mode'),
+                            canModify: canModifyPermission,
+                          ),
+                      ],
                     ],
             ),
           ),
@@ -861,6 +919,26 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
       ),
     );
   }
+}
+
+Future<void> _hostVoiceCommand(Client client, String action) =>
+    bind.mainSetCommon(key: 'live-voice', value: '${client.id}:$action');
+
+void _toggleHostMic(Client client) {
+  String status() => client.authorized && !client.disconnected &&
+          gFFI.serverModel.clients.contains(client)
+      ? client.liveVoice
+      : '';
+  final initial = status();
+  if (initial == 'open' || initial == 'starting') {
+    _hostVoiceCommand(client, 'mute');
+    return;
+  }
+  checkClickTime(client.id, () {
+    if (status() == initial) {
+      toggleLiveMic(status, (action) => _hostVoiceCommand(client, action));
+    }
+  });
 }
 
 const double buttonBottomMargin = 8;
@@ -888,6 +966,16 @@ class _CmControlPanel extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
+        if (client.liveVoice.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: buttonBottomMargin),
+            child: LiveVoicePanel(
+              host: true,
+              status: client.liveVoice,
+              toggle: () => _toggleHostMic(client),
+              command: (action) => _hostVoiceCommand(client, action),
+            ),
+          ),
         Offstage(
           offstage: !client.inVoiceCall,
           child: Row(

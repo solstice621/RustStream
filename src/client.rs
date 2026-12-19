@@ -387,6 +387,14 @@ impl Client {
         ),
         (i32, String),
     )> {
+        #[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
+        if crate::live_mode::PAIR_ONLY {
+            if conn_type != ConnType::DEFAULT_CONN || config::is_incoming_only() {
+                bail!("Only paired live sessions are allowed");
+            }
+            let stream = crate::pairing::take_viewer(peer)?;
+            return Ok(((stream, true, None, None, "WebRTC"), (0, String::new())));
+        }
         debug_assert!(peer == interface.get_id());
         interface.update_direct(None);
         interface.update_received(false);
@@ -3873,6 +3881,12 @@ impl LoginConfigHandler {
             avatar,
             ..Default::default()
         };
+        if crate::live_mode::PAIR_ONLY {
+            lr.my_name = "Viewer".into();
+            lr.my_id = format!("guest-{}", self.id);
+            lr.avatar.clear();
+            lr.hwid.clear();
+        }
         if self.skips_saved_password() {
             lr.password.clear();
         }
@@ -4142,10 +4156,6 @@ pub fn start_video_thread<F, T>(
             }
         }
         log::info!("Video decoder loop exits");
-        // The decoder and its frame buffers are freed before the heap is trimmed.
-        drop(video_handler);
-        #[cfg(all(target_os = "linux", target_env = "gnu"))]
-        crate::platform::linux::trim_heap_after_decoder_exit();
     });
 }
 
@@ -4484,30 +4494,10 @@ pub fn auto_login(p: String, pi: &PeerInfo, interface: impl Interface) {
     });
 }
 
-/// Windows and macOS peers from the 1.5.1 release, and Linux peers from 1.5.6, handle `os_login`.
+/// Windows and macOS peers from the 1.5.1 release handle `os_login`.
 fn is_peer_handling_os_login(pi: &PeerInfo) -> bool {
-    if pi.platform == crate::common::PLATFORM_LINUX {
-        return hbb_common::get_version_number(&pi.version)
-            >= hbb_common::get_version_number("1.5.6");
-    }
     (pi.platform == crate::common::PLATFORM_WINDOWS || pi.platform == crate::common::PLATFORM_MACOS)
         && hbb_common::get_version_number(&pi.version) >= hbb_common::get_version_number("1.5.1")
-}
-
-#[cfg(test)]
-mod os_login_tests {
-    use super::*;
-
-    #[test]
-    fn linux_peers_from_1_5_6_check_the_lock_screen_themselves() {
-        let peer = |version: &str| PeerInfo {
-            platform: crate::common::PLATFORM_LINUX.to_owned(),
-            version: version.to_owned(),
-            ..Default::default()
-        };
-        assert!(is_peer_handling_os_login(&peer("1.5.6")));
-        assert!(!is_peer_handling_os_login(&peer("1.5.5")));
-    }
 }
 
 #[derive(Copy, Clone)]
@@ -4681,6 +4671,11 @@ pub async fn handle_hash(
     peer: &mut Stream,
 ) -> bool {
     lc.write().unwrap().hash = hash.clone();
+    if crate::live_mode::PAIR_ONLY {
+        if !peer.is_webrtc() || !peer.is_secured() { return false; }
+        let msg = lc.read().unwrap().create_login_msg(String::new(), String::new(), vec![]);
+        return peer.send(&msg).await.is_ok();
+    }
     // Take care of password application order
 
     // switch_uuid
@@ -5086,6 +5081,7 @@ pub enum Data {
     RecordScreen(bool),
     ElevateDirect,
     ElevateWithLogon(String, String),
+    LiveVoice(String),
     NewVoiceCall,
     CloseVoiceCall,
     ContinueInsecureConnection,
@@ -5374,6 +5370,7 @@ pub mod peer_online {
     };
 
     pub async fn query_online_states<F: FnOnce(Vec<String>, Vec<String>)>(ids: Vec<String>, f: F) {
+        if crate::live_mode::PAIR_ONLY { return f(vec![], ids); }
         let test = false;
         if test {
             sleep(1.5).await;
