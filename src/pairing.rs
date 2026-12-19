@@ -25,6 +25,7 @@ pub fn policy() {
     config::BUILTIN_SETTINGS.write().unwrap().extend([
         (keys::OPTION_REGISTER_DEVICE.to_string(), "N".into()),
         (keys::OPTION_HIDE_NETWORK_SETTINGS.to_string(), "Y".into()),
+        (keys::OPTION_HIDE_REMOTE_PRINTER_SETTINGS.to_string(), "Y".into()),
     ]);
     config::HARD_SETTINGS.write().unwrap().extend([
         ("disable-account".to_string(), "Y".into()),

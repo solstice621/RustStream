@@ -88,4 +88,26 @@ void main() {
     expect(find.text('v1.5.5'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  test('Default option filter removes disabled RustDesk options', () {
+    const input = <(String, String)>[
+      ('View Mode', 'view-only'),
+      ('Show remote cursor', 'show-remote-cursor'),
+      ('Mute', 'disable-audio'),
+      ('Enable file copy and paste', 'enable-file-copy-paste'),
+      ('Disable clipboard', 'disable_clipboard'),
+      ('Lock after session end', 'lock_after_session_end'),
+      ('Privacy mode', 'privacy_mode'),
+      ('True color (4:4:4)', 'i444'),
+      ('Keep terminal sessions on disconnect', 'terminal-persistent'),
+      (
+        'Allow terminal apps to copy to clipboard',
+        'allow-terminal-clipboard-write'
+      ),
+    ];
+    final filtered = filterStreamDefaultOptions(input);
+    expect(
+      filtered.map((entry) => entry.$2).toList(),
+      ['view-only', 'show-remote-cursor', 'disable-audio', 'i444'],
+    );
+  });
 }

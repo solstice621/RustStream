@@ -801,21 +801,22 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
                           translate('Enable keyboard/mouse'),
                           canModify: canModifyPermission,
                         ),
-                      buildPermissionIcon(
-                        client.clipboard,
-                        Icons.assignment_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "clipboard",
-                              enabled: enabled);
-                          setState(() {
-                            client.clipboard = enabled;
-                          });
-                        },
-                        translate('Enable clipboard'),
-                        canModify: canModifyPermission,
-                      ),
+                      if (!live)
+                        buildPermissionIcon(
+                          client.clipboard,
+                          Icons.assignment_rounded,
+                          (enabled) {
+                            bind.cmSwitchPermission(
+                                connId: client.id,
+                                name: "clipboard",
+                                enabled: enabled);
+                            setState(() {
+                              client.clipboard = enabled;
+                            });
+                          },
+                          translate('Enable clipboard'),
+                          canModify: canModifyPermission,
+                        ),
                       buildPermissionIcon(
                         client.audio,
                         Icons.volume_up_rounded,
@@ -831,84 +832,86 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
                         translate('Enable audio'),
                         canModify: canModifyPermission,
                       ),
-                      buildPermissionIcon(
-                        client.file,
-                        Icons.upload_file_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "file",
-                              enabled: enabled);
-                          setState(() {
-                            client.file = enabled;
-                          });
-                        },
-                        translate('Enable file copy and paste'),
-                        canModify: canModifyPermission,
-                      ),
-                      buildPermissionIcon(
-                        client.restart,
-                        Icons.restart_alt_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "restart",
-                              enabled: enabled);
-                          setState(() {
-                            client.restart = enabled;
-                          });
-                        },
-                        translate('Enable remote restart'),
-                        canModify: canModifyPermission,
-                      ),
-                      buildPermissionIcon(
-                        client.recording,
-                        Icons.videocam_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "recording",
-                              enabled: enabled);
-                          setState(() {
-                            client.recording = enabled;
-                          });
-                        },
-                        translate('Enable recording session'),
-                        canModify: canModifyPermission,
-                      ),
-                      // only windows support block input
-                      if (isWindows)
+                      if (!live) ...[
                         buildPermissionIcon(
-                          client.blockInput,
-                          Icons.block,
+                          client.file,
+                          Icons.upload_file_rounded,
                           (enabled) {
                             bind.cmSwitchPermission(
                                 connId: client.id,
-                                name: "block_input",
+                                name: "file",
                                 enabled: enabled);
                             setState(() {
-                              client.blockInput = enabled;
+                              client.file = enabled;
                             });
                           },
-                          translate('Enable blocking user input'),
+                          translate('Enable file copy and paste'),
                           canModify: canModifyPermission,
                         ),
-                      if (bind.mainSupportedPrivacyModeImpls() != '[]')
                         buildPermissionIcon(
-                          client.privacyMode,
-                          Icons.visibility_off,
+                          client.restart,
+                          Icons.restart_alt_rounded,
                           (enabled) {
                             bind.cmSwitchPermission(
                                 connId: client.id,
-                                name: "privacy_mode",
+                                name: "restart",
                                 enabled: enabled);
                             setState(() {
-                              client.privacyMode = enabled;
+                              client.restart = enabled;
                             });
                           },
-                          translate('Enable privacy mode'),
+                          translate('Enable remote restart'),
                           canModify: canModifyPermission,
-                        )
+                        ),
+                        buildPermissionIcon(
+                          client.recording,
+                          Icons.videocam_rounded,
+                          (enabled) {
+                            bind.cmSwitchPermission(
+                                connId: client.id,
+                                name: "recording",
+                                enabled: enabled);
+                            setState(() {
+                              client.recording = enabled;
+                            });
+                          },
+                          translate('Enable recording session'),
+                          canModify: canModifyPermission,
+                        ),
+                        // only windows support block input
+                        if (isWindows)
+                          buildPermissionIcon(
+                            client.blockInput,
+                            Icons.block,
+                            (enabled) {
+                              bind.cmSwitchPermission(
+                                  connId: client.id,
+                                  name: "block_input",
+                                  enabled: enabled);
+                              setState(() {
+                                client.blockInput = enabled;
+                              });
+                            },
+                            translate('Enable blocking user input'),
+                            canModify: canModifyPermission,
+                          ),
+                        if (bind.mainSupportedPrivacyModeImpls() != '[]')
+                          buildPermissionIcon(
+                            client.privacyMode,
+                            Icons.visibility_off,
+                            (enabled) {
+                              bind.cmSwitchPermission(
+                                  connId: client.id,
+                                  name: "privacy_mode",
+                                  enabled: enabled);
+                              setState(() {
+                                client.privacyMode = enabled;
+                              });
+                            },
+                            translate('Enable privacy mode'),
+                            canModify: canModifyPermission,
+                          ),
+                      ],
                     ],
             ),
           ),

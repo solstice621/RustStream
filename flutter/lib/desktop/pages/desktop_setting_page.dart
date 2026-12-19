@@ -77,12 +77,14 @@ class DesktopSettingPage extends StatefulWidget {
         !bind.isDisableSettings() &&
         bind.mainGetBuildinOption(key: kOptionHideSecuritySetting) != 'Y')
       SettingsTabKey.safety,
-    if (!bind.isDisableSettings() &&
+    if (!_streamDesktop &&
+        !bind.isDisableSettings() &&
         bind.mainGetBuildinOption(key: kOptionHideNetworkSetting) != 'Y')
       SettingsTabKey.network,
     if (!bind.isIncomingOnly()) SettingsTabKey.display,
-    if (!bind.isDisableAccount()) SettingsTabKey.account,
-    if (isWindows &&
+    if (!_streamDesktop && !bind.isDisableAccount()) SettingsTabKey.account,
+    if (!_streamDesktop &&
+        isWindows &&
         !bind.isDisableSettings() &&
         bind.mainGetBuildinOption(key: kOptionHideRemotePrinterSetting) != 'Y')
       SettingsTabKey.printer,
@@ -500,7 +502,7 @@ class _GeneralState extends State<_General> {
         if (!isWeb) hwcodec(),
         if (!isWeb) audio(context),
         if (!isWeb) record(context),
-        if (!isWeb) WaylandCard(),
+        if (isLinux) WaylandCard(),
         other(),
         if (!bind.isIncomingOnly()) keyboardShortcuts(),
       ],
@@ -668,15 +670,16 @@ class _GeneralState extends State<_General> {
           kOptionOpenNewConnInTabs,
           isServer: false,
         ),
-        Tooltip(
-          message: translate('port-forward-mux-tip'),
-          child: _OptionCheckBox(
-            context,
-            'Reuse one connection for port forwarding',
-            kOptionEnablePortForwardMux,
-            isServer: false,
+        if (!_streamDesktop)
+          Tooltip(
+            message: translate('port-forward-mux-tip'),
+            child: _OptionCheckBox(
+              context,
+              'Reuse one connection for port forwarding',
+              kOptionEnablePortForwardMux,
+              isServer: false,
+            ),
           ),
-        ),
         // though this is related to GUI, but opengl problem affects all users, so put in config rather than local
         if (isLinux)
           Tooltip(
@@ -730,7 +733,7 @@ class _GeneralState extends State<_General> {
           'Capture screen using DirectX',
           kOptionDirectxCapture,
         ),
-      if (!isWeb && !incomingOnly) ...[
+      if (!isWeb && !incomingOnly && !_streamDesktop) ...[
         _OptionCheckBox(
           context,
           'Enable TCP hole punching',
@@ -750,8 +753,8 @@ class _GeneralState extends State<_General> {
           isServer: false,
         ),
       ],
-      if (!incomingOnly) ...webrtcOptions(context),
-      if (!isWeb && !incomingOnly)
+      if (!incomingOnly && !_streamDesktop) ...webrtcOptions(context),
+      if (!isWeb && !incomingOnly && !_streamDesktop)
         Tooltip(
           message: translate('sync-clipboard-between-sessions-tip'),
           child: _OptionCheckBox(
@@ -1188,9 +1191,9 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
               block: locked,
               child: Column(children: [
                 permissions(context),
-                password(context),
+                if (!_streamDesktop) password(context),
                 _Card(title: '2FA', children: [tfa()]),
-                if (!isChangeIdDisabled())
+                if (!_streamDesktop && !isChangeIdDisabled())
                   _Card(title: 'ID', children: [changeId()]),
                 more(context),
               ]),
@@ -1411,45 +1414,50 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
             }).marginOnly(left: _kContentHMargin),
         Column(
           children: [
-            _OptionCheckBox(
-                context, 'Enable keyboard/mouse', kOptionEnableKeyboard,
-                enabled: enabled, fakeValue: fakeValue),
-            if (isWindows)
+            if (!(_streamDesktop && liveMode))
+              _OptionCheckBox(
+                  context, 'Enable keyboard/mouse', kOptionEnableKeyboard,
+                  enabled: enabled, fakeValue: fakeValue),
+            if (!(_streamDesktop && liveMode) && isWindows)
               _OptionCheckBox(
                   context, 'Enable remote printer', kOptionEnableRemotePrinter,
                   enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(context, 'Enable clipboard', kOptionEnableClipboard,
-                enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(
-                context, 'Enable file transfer', kOptionEnableFileTransfer,
-                enabled: enabled, fakeValue: fakeValue),
+            if (!(_streamDesktop && liveMode))
+              _OptionCheckBox(context, 'Enable clipboard', kOptionEnableClipboard,
+                  enabled: enabled, fakeValue: fakeValue),
+            if (!(_streamDesktop && liveMode))
+              _OptionCheckBox(
+                  context, 'Enable file transfer', kOptionEnableFileTransfer,
+                  enabled: enabled, fakeValue: fakeValue),
             _OptionCheckBox(context, 'Enable audio', kOptionEnableAudio,
                 enabled: enabled,
                 fakeValue: liveMode && mode != _AccessMode.view ? null : fakeValue),
-            _OptionCheckBox(context, 'Enable camera', kOptionEnableCamera,
-                enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(context, 'Enable terminal', kOptionEnableTerminal,
-                enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(
-                context, 'Enable TCP tunneling', kOptionEnableTunnel,
-                enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(
-                context, 'Enable remote restart', kOptionEnableRemoteRestart,
-                enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(
-                context, 'Enable recording session', kOptionEnableRecordSession,
-                enabled: enabled, fakeValue: fakeValue),
-            if (isWindows)
-              _OptionCheckBox(context, 'Enable blocking user input',
-                  kOptionEnableBlockInput,
+            if (!(_streamDesktop && liveMode)) ...[
+              _OptionCheckBox(context, 'Enable camera', kOptionEnableCamera,
                   enabled: enabled, fakeValue: fakeValue),
-            if (bind.mainSupportedPrivacyModeImpls() != '[]')
+              _OptionCheckBox(context, 'Enable terminal', kOptionEnableTerminal,
+                  enabled: enabled, fakeValue: fakeValue),
               _OptionCheckBox(
-                  context, 'Enable privacy mode', kOptionEnablePrivacyMode,
+                  context, 'Enable TCP tunneling', kOptionEnableTunnel,
                   enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(context, 'Enable remote configuration modification',
-                kOptionAllowRemoteConfigModification,
-                enabled: enabled, fakeValue: fakeValue),
+              _OptionCheckBox(
+                  context, 'Enable remote restart', kOptionEnableRemoteRestart,
+                  enabled: enabled, fakeValue: fakeValue),
+              _OptionCheckBox(
+                  context, 'Enable recording session', kOptionEnableRecordSession,
+                  enabled: enabled, fakeValue: fakeValue),
+              if (isWindows)
+                _OptionCheckBox(context, 'Enable blocking user input',
+                    kOptionEnableBlockInput,
+                    enabled: enabled, fakeValue: fakeValue),
+              if (bind.mainSupportedPrivacyModeImpls() != '[]')
+                _OptionCheckBox(
+                    context, 'Enable privacy mode', kOptionEnablePrivacyMode,
+                    enabled: enabled, fakeValue: fakeValue),
+              _OptionCheckBox(context, 'Enable remote configuration modification',
+                  kOptionAllowRemoteConfigModification,
+                  enabled: enabled, fakeValue: fakeValue),
+            ],
           ],
         ),
       ]);
@@ -1619,8 +1627,9 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
     bool enabled = !locked;
     return _Card(title: 'Security', children: [
       shareRdp(context, enabled),
-      _OptionCheckBox(context, 'Deny LAN discovery', 'enable-lan-discovery',
-          reverse: true, enabled: enabled),
+      if (!_streamDesktop)
+        _OptionCheckBox(context, 'Deny LAN discovery', 'enable-lan-discovery',
+            reverse: true, enabled: enabled),
       if (!isMacOS && !isWindows) ...directIp(context),
       whitelist(),
       idWhitelist(),
@@ -2199,7 +2208,7 @@ class _DisplayState extends State<_Display> {
       codec(context),
       if (isDesktop) trackpadSpeed(context),
       if (shouldShowKeyboardModeSetting()) keyboardMode(),
-      if (!isWeb) privacyModeImpl(context),
+      if (!isWeb && !_streamDesktop) privacyModeImpl(context),
       other(context),
     ]).marginOnly(bottom: _kListViewBottomMargin);
   }
@@ -2470,8 +2479,10 @@ class _DisplayState extends State<_Display> {
   }
 
   Widget other(BuildContext context) {
-    final children =
-        otherDefaultSettings().map((e) => otherRow(e.$1, e.$2)).toList();
+    final options = _streamDesktop
+        ? filterStreamDefaultOptions(otherDefaultSettings())
+        : otherDefaultSettings();
+    final children = options.map((e) => otherRow(e.$1, e.$2)).toList();
     return _Card(title: 'Other Default Options', children: children);
   }
 }
@@ -2816,7 +2827,6 @@ class _AboutState extends State<_About> {
               _Card(title: 'Version', children: [
                 if (isWindows || isMacOS) field('Version', 'RustStream Share 2'),
                 field('Build Date', buildDate),
-                field('Room ID', myId),
                 field('Fingerprint', fingerprint),
               ]),
               _Card(title: 'Source code', children: [
@@ -2833,11 +2843,6 @@ class _AboutState extends State<_About> {
                               'https://github.com/rustdesk/rustdesk/tree/1.5.5'),
                           icon: const Icon(Icons.code, size: 16),
                           label: const Text('RustDesk 1.5.5')),
-                      TextButton(
-                          onPressed: () => launchUrlString(
-                              'https://rustdesk.com/privacy.html'),
-                          child: Text(
-                              'RustDesk · ${translate("Privacy Statement")}')),
                     ])),
                 Padding(
                     padding: const EdgeInsets.fromLTRB(16, 8, 4, 4),

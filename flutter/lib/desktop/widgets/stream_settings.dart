@@ -432,6 +432,21 @@ class _ThemePreview extends CustomPainter {
   bool shouldRepaint(_ThemePreview oldDelegate) => mode != oldDelegate.mode;
 }
 
+const streamHiddenDefaultOptionKeys = <String>{
+  'enable-file-copy-paste',
+  'disable_clipboard',
+  'lock_after_session_end',
+  'privacy_mode',
+  'terminal-persistent',
+  'allow-terminal-clipboard-write',
+};
+
+List<(String, String)> filterStreamDefaultOptions(
+        List<(String, String)> options) =>
+    options
+        .where((option) => !streamHiddenDefaultOptionKeys.contains(option.$2))
+        .toList();
+
 class StreamAboutBanner extends StatelessWidget {
   const StreamAboutBanner(
       {super.key, required this.caption, required this.version});
