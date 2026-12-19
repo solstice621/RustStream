@@ -38,6 +38,8 @@ pub struct Description {
     pub request: String,
     pub public: [u8; 32],
     pub sdp: String,
+    #[serde(skip)]
+    pub local_ice: Option<std::net::SocketAddr>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub returns: Vec<std::net::SocketAddr>,
 }
@@ -45,11 +47,15 @@ pub struct Description {
 fn valid_address(ip: IpAddr, lan: bool) -> bool {
     match ip {
         IpAddr::V4(v) => {
-            let [a, b, _, _] = v.octets();
+            let [a, b, c, _] = v.octets();
             a > 0
                 && a < 224
                 && !v.is_loopback()
                 && !v.is_link_local()
+                // Benchmark space is often assigned to a synthetic tunnel
+                // interface. It is neither a public route nor a LAN peer.
+                && !(a == 198 && (b == 18 || b == 19))
+                && !matches!((a,b,c), (192,0,2) | (198,51,100) | (203,0,113))
                 && (lan || (!v.is_private() && !(a == 100 && (64..128).contains(&b))))
         }
         IpAddr::V6(v) => {
@@ -57,6 +63,7 @@ fn valid_address(ip: IpAddr, lan: bool) -> bool {
             (prefix & 0xe000 == 0x2000 || (lan && prefix & 0xfe00 == 0xfc00))
                 && !v.is_loopback()
                 && !v.is_unspecified()
+                && v.segments()[..2] != [0x2001, 0xdb8]
         }
     }
 }
@@ -147,7 +154,34 @@ pub fn fingerprint(sdp: &str) -> ResultType<&str> {
     Ok(fp)
 }
 
+fn ice_addresses<'a>(
+    sdp: &'a str,
+    kind: &'a str,
+) -> impl Iterator<Item = std::net::SocketAddr> + 'a {
+    sdp.lines().filter_map(move |l| {
+        let mut it = l.strip_prefix("a=candidate:")?.split_ascii_whitespace();
+        if !it.nth(2)?.eq_ignore_ascii_case("udp") {
+            return None;
+        }
+        let ip: IpAddr = it.nth(1)?.parse().ok()?;
+        let port = it.next()?.parse::<u16>().ok()?;
+        if ip.is_ipv4() && valid_address(ip, true) && port >= 1024 && it.nth(1)? == kind {
+            Some(std::net::SocketAddr::new(ip, port))
+        } else {
+            None
+        }
+    })
+}
+
 impl Description {
+    pub fn public_return(&self) -> Option<std::net::SocketAddr> {
+        let addr = *self.returns.first()?;
+        (addr.port() >= 1024
+            && valid_address(addr.ip(), false)
+            && ice_addresses(&self.sdp, "srflx").any(|c| c.ip() == addr.ip()))
+        .then_some(addr)
+    }
+
     pub fn local(
         endpoint: &str,
         public: sign::PublicKey,
@@ -170,12 +204,15 @@ impl Description {
                 },
             "role"
         );
+        let raw = obj["sdp"].as_str().unwrap_or_default();
+        let local_ice = ice_addresses(raw, "host").next();
         Ok(Self {
             public: public.0,
             returns: Vec::new(),
+            local_ice,
             request,
             expires,
-            sdp: sanitize(obj["sdp"].as_str().unwrap_or_default(), lan)?,
+            sdp: sanitize(raw, lan)?,
         })
     }
 
@@ -227,4 +264,43 @@ impl Description {
 
 pub fn hash(text: &str) -> String {
     hex::encode(Sha256::digest(text.as_bytes()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn exclude_tunnel_and_private_addresses_from_public_candidates() {
+        for ip in [
+            "198.18.0.1",
+            "198.19.255.254",
+            "192.0.2.1",
+            "203.0.113.1",
+            "2001:db8::1",
+        ] {
+            assert!(!valid_address(ip.parse().unwrap(), true));
+        }
+        for ip in ["192.168.1.2", "10.0.0.1", "100.64.0.1", "fd00::1"] {
+            assert!(!valid_address(ip.parse().unwrap(), false));
+            assert!(valid_address(ip.parse().unwrap(), true));
+        }
+    }
+    #[test]
+    fn alternate_target_must_match_public_reflexive_ip() {
+        let mut d = Description {
+            expires: 0,
+            public: [0; 32],
+            local_ice: None,
+            request: String::new(),
+            returns: vec!["1.2.3.4:3456".parse().unwrap()],
+            sdp: "a=candidate:1 1 udp 1 1.2.3.4 4321 typ host\r\n".into(),
+        };
+        assert_eq!(d.public_return(), None);
+        d.sdp = d.sdp.replace("typ host", "typ srflx");
+        assert_eq!(d.public_return(), Some(d.returns[0]));
+        for addr in ["1.2.3.5:3456", "1.2.3.4:80", "10.1.1.1:3456"] {
+            d.returns[0] = addr.parse().unwrap();
+            assert_eq!(d.public_return(), None);
+        }
+    }
 }

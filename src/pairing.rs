@@ -1,5 +1,6 @@
 //! Serverless signaling for native desktop Studio. No ID lookup or relay fallback.
 mod return_path;
+mod split_udp;
 mod wire;
 
 use base::config::keys;
@@ -303,17 +304,21 @@ async fn pair(job: &mut Job) -> ResultType<Stream> {
         hash(&job.invite)
     };
     let mut local = Description::local(&endpoint, pk, request, expires, job.lan)?;
-    if job.host {
-        inbox.advertise(&mut local);
-    }
+    inbox.advertise(&mut local);
     let packet = local.seal(&key)?;
-    let (other, invite, answer) = if let Some(d) = offer {
+    let transcript_for = |invite: &str, answer: &str| {
+        format!("RustStream/pair/v2/{}/{}", hash(invite), hash(answer))
+    };
+    let (other, transcript) = if let Some(d) = offer {
+        let transcript = transcript_for(&job.invite, &packet);
+        let proof = split_udp::offer(inbox, &local, &d, w, &key, &transcript);
         let deadline = expires.min(now()? + 25);
         show(&job.id, json!({"phase":"connecting"}));
         let connected = w.wait_connected(25000);
         tokio::pin!(connected);
         tokio::select! {
             result = &mut connected => result?,
+            _ = proof.notified() => connected.await?,
             accepted = return_path::send(&d, &packet) => {
                 ensure!(now()? < deadline, "expired");
                 if !accepted {
@@ -322,7 +327,7 @@ async fn pair(job: &mut Job) -> ResultType<Stream> {
                 connected.await?;
             }
         }
-        (d, job.invite.clone(), packet)
+        (d, transcript)
     } else {
         show(
             &job.id,
@@ -333,14 +338,15 @@ async fn pair(job: &mut Job) -> ResultType<Stream> {
             manual=job.input.recv()=>manual.ok_or_else(||anyhow!("closed"))?,
             direct=inbox.receive(&packet,&key,expires,job.lan)=>direct,
         };
-        drop(inbox);
         show(&job.id, json!({"phase":"waiting"}));
         let d = Description::open(&answer, &key, &hash(&packet), job.lan)
             .map_err(|_| anyhow!("invalid answer"))?;
         ensure!(d.expires == expires, "invalid answer");
         w.set_remote_endpoint(&d.endpoint()).await?;
+        let transcript = transcript_for(&packet, &answer);
+        split_udp::offer(inbox, &local, &d, w, &key, &transcript);
         w.wait_connected(25000).await?;
-        (d, packet, answer)
+        (d, transcript)
     };
     ensure!(now()? < expires, "expired");
     ensure!(
@@ -349,7 +355,6 @@ async fn pair(job: &mut Job) -> ResultType<Stream> {
             && w.remote_dtls_fingerprint().await? == wire::fingerprint(&other.sdp)?,
         "verification failed"
     );
-    let transcript = format!("RustStream/pair/v2/{}/{}", hash(&invite), hash(&answer));
     verify(
         w,
         job.host,
@@ -410,7 +415,7 @@ mod tests {
     fn forged_expired_and_cross_session_answers_are_rejected() {
         crate::init_sodium();
         let key = secretbox::gen_key();
-        let mut d=Description{expires:now().unwrap()+120,public:[0;32],returns:vec![],request:"session".into(),sdp:format!("m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 {}\r\na=candidate:1 1 udp 100 192.168.1.2 5000 typ host\r\n",vec!["A0";32].join(":"))};
+        let mut d=Description{expires:now().unwrap()+120,public:[0;32],returns:vec![],local_ice:None,request:"session".into(),sdp:format!("m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 {}\r\na=candidate:1 1 udp 100 192.168.1.2 5000 typ host\r\n",vec!["A0";32].join(":"))};
         let msg = d.seal(&key).unwrap();
         assert!(Description::open(&msg, &key, "session", true).is_ok());
         assert!(Description::open(&msg, &key, "another", true).is_err());
@@ -425,14 +430,22 @@ mod tests {
 
     #[tokio::test]
     async fn automatic_return_then_manual_fallback_both_deliver_data() {
-        connect(true).await;
-        connect(false).await;
+        connect(true, true).await;
+        connect(false, true).await;
     }
 
-    async fn connect(automatic: bool) {
+    #[tokio::test]
+    #[ignore = "requires public UDP mapping and hairpin reachability; run in isolation"]
+    async fn public_only_pair_transfers_data_both_ways() {
+        connect(true, false).await;
+    }
+
+    async fn connect(automatic: bool, lan: bool) {
         crate::init_sodium();
         let (mut host, host_tx) = stub(true);
         let (mut viewer, _viewer_tx) = stub(false);
+        host.lan = lan;
+        viewer.lan = lan;
         HUB.lock().unwrap().view = json!({"id":host.id});
         let mut host_fut = Box::pin(pair(&mut host));
 
@@ -447,7 +460,26 @@ mod tests {
         viewer.invite = view["packet"].as_str().unwrap().into();
         assert!(view.get("key").is_none());
         assert!(viewer.invite.starts_with("RS2."));
-        assert!(open_invitation(&viewer).is_ok());
+        let (_, desc) = open_invitation(&viewer).unwrap();
+        assert!(desc.local_ice.is_none());
+        if !lan {
+            assert!(desc
+                .sdp
+                .lines()
+                .filter(|l| l.starts_with("a=candidate:"))
+                .all(|l| {
+                    let address = l
+                        .split_ascii_whitespace()
+                        .nth(4)
+                        .unwrap()
+                        .parse::<std::net::IpAddr>()
+                        .unwrap();
+                    match address {
+                        std::net::IpAddr::V4(ip) => !ip.is_private() && !ip.is_loopback(),
+                        std::net::IpAddr::V6(ip) => ip.segments()[0] & 0xe000 == 0x2000,
+                    }
+                }));
+        }
         let mut viewer_fut = Box::pin(pair(&mut viewer));
         if !automatic {
             tokio::select! {
@@ -469,6 +501,19 @@ mod tests {
         assert!(a.is_secured() && b.is_secured());
         a.send_raw(b"studio".to_vec()).await.unwrap();
         assert_eq!(&b.next_timeout(3000).await.unwrap().unwrap()[..], b"studio");
+        if !lan {
+            let payload = hbb_common::sodiumoxide::randombytes::randombytes(65536);
+            {
+                let (from, to) = (&mut a, &mut b);
+                from.send_raw(payload.clone()).await.unwrap();
+                assert_eq!(&to.next_timeout(8000).await.unwrap().unwrap()[..], payload);
+                to.send_raw(payload.clone()).await.unwrap();
+                assert_eq!(
+                    &from.next_timeout(8000).await.unwrap().unwrap()[..],
+                    payload
+                );
+            }
+        }
         HUB.lock().unwrap().ready = Some(("session".into(), b));
         assert!(take_viewer("other").is_err());
         assert!(take_viewer("session").is_ok());
