@@ -17,7 +17,7 @@ class DesktopTabPage extends StatefulWidget {
   static final liveMode = false.obs;
 
   static StudioLayout get homeLayout => StudioLayout.select(
-        windows: isWindows,
+        windows: isWindows || (!isWeb && isMacOS),
         macOS: isMacOS,
         liveMode: liveMode.value,
         incomingOnly: bind.isIncomingOnly(),
@@ -117,7 +117,7 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
     return StudioHeader(
       translate: translate,
       tools: settings || _tools.value,
-      toggleTools: layout == StudioLayout.host && !settings ? null : () {
+      toggleTools: !settings && (layout == StudioLayout.host || isWindows || isMacOS) ? null : () {
         if (settings) {
           _tools.value = false;
           tabController.remove(1);

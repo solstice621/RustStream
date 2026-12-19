@@ -710,14 +710,14 @@ class _GeneralState extends State<_General> {
             ),
           ),
       ],
-      if (!isWeb && !bind.isCustomClient())
+      if (!isWeb && !isWindows && !isMacOS && !bind.isCustomClient())
         _OptionCheckBox(
           context,
           'Check for software update on startup',
           kOptionEnableCheckUpdate,
           isServer: false,
         ),
-      if (showAutoUpdate)
+      if (showAutoUpdate && !isWindows && !isMacOS)
         _OptionCheckBox(
           context,
           'Auto update',
@@ -1386,7 +1386,7 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
         if (supportsLiveMode)
           _OptionCheckBox(context, "RustStream · ${translate('Live mode')}",
               kOptionLiveModeDefault,
-              enabled: enabled,
+              enabled: false,
               update: (enabled) {
                 DesktopTabPage.liveMode.value = enabled;
                 setState(() {});
@@ -1621,7 +1621,7 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
       shareRdp(context, enabled),
       _OptionCheckBox(context, 'Deny LAN discovery', 'enable-lan-discovery',
           reverse: true, enabled: enabled),
-      ...directIp(context),
+      if (!isMacOS && !isWindows) ...directIp(context),
       whitelist(),
       idWhitelist(),
       ...autoDisconnect(context),
@@ -2814,7 +2814,7 @@ class _AboutState extends State<_About> {
                   caption: translate('Private screen streaming'),
                   version: version),
               _Card(title: 'Version', children: [
-                if (isWindows) field('Version', 'RustStream Studio UI 2'),
+                if (isWindows || isMacOS) field('Version', 'RustStream P2P 1'),
                 field('Build Date', buildDate),
                 field('Room ID', myId),
                 field('Fingerprint', fingerprint),

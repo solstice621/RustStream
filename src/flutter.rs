@@ -2481,6 +2481,11 @@ pub(super) mod async_tasks {
 
     #[inline]
     pub fn start_flutter_async_runner() {
+        #[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
+        if crate::live_mode::PAIR_ONLY {
+            crate::pairing::start();
+            return;
+        }
         std::thread::spawn(start_flutter_async_runner_);
     }
 

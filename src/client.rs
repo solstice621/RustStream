@@ -387,6 +387,14 @@ impl Client {
         ),
         (i32, String),
     )> {
+        #[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
+        if crate::live_mode::PAIR_ONLY {
+            if conn_type != ConnType::DEFAULT_CONN || config::is_incoming_only() {
+                bail!("Only paired live sessions are allowed");
+            }
+            let stream = crate::pairing::take_viewer(peer)?;
+            return Ok(((stream, true, None, None, "WebRTC"), (0, String::new())));
+        }
         debug_assert!(peer == interface.get_id());
         interface.update_direct(None);
         interface.update_received(false);
@@ -3873,6 +3881,12 @@ impl LoginConfigHandler {
             avatar,
             ..Default::default()
         };
+        if crate::live_mode::PAIR_ONLY {
+            lr.my_name = "Viewer".into();
+            lr.my_id = format!("guest-{}", self.id);
+            lr.avatar.clear();
+            lr.hwid.clear();
+        }
         if self.skips_saved_password() {
             lr.password.clear();
         }
@@ -4657,6 +4671,11 @@ pub async fn handle_hash(
     peer: &mut Stream,
 ) -> bool {
     lc.write().unwrap().hash = hash.clone();
+    if crate::live_mode::PAIR_ONLY {
+        if !peer.is_webrtc() || !peer.is_secured() { return false; }
+        let msg = lc.read().unwrap().create_login_msg(String::new(), String::new(), vec![]);
+        return peer.send(&msg).await.is_ok();
+    }
     // Take care of password application order
 
     // switch_uuid
@@ -5351,6 +5370,7 @@ pub mod peer_online {
     };
 
     pub async fn query_online_states<F: FnOnce(Vec<String>, Vec<String>)>(ids: Vec<String>, f: F) {
+        if crate::live_mode::PAIR_ONLY { return f(vec![], ids); }
         let test = false;
         if test {
             sleep(1.5).await;

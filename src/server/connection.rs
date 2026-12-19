@@ -875,6 +875,10 @@ impl Connection<'_> {
                             conn.chat_unanswered = false;
                         }
                         ipc::Data::SwitchPermission{name, enabled} => {
+                            if crate::live_mode::PAIR_ONLY && enabled &&
+                                (!conn.authorized || !matches!(name.as_str(), "keyboard" | "audio")) {
+                                continue;
+                            }
                             log::info!("Change permission {} -> {}", name, enabled);
                             // Android broadcasts these to every connection; only remote sessions use them.
                             if (&name == "keyboard" || &name == "clipboard") && !conn.is_remote() {
@@ -3072,6 +3076,9 @@ impl Connection<'_> {
     }
 
     async fn on_message(&mut self, msg: Message) -> bool {
+        if crate::live_mode::PAIR_ONLY && !crate::live_mode::allows_message(&msg) {
+            return true;
+        }
         if let Some(message::Union::Misc(misc)) = &msg.union {
             // Move the CloseReason forward, as this message needs to be received when unauthorized, especially for kcp.
             if let Some(misc::Union::CloseReason(s)) = &misc.union {
@@ -3091,6 +3098,10 @@ impl Connection<'_> {
         }
         // After handling CloseReason messages, proceed to process other message types
         if let Some(message::Union::LoginRequest(lr)) = msg.union {
+            if crate::live_mode::PAIR_ONLY && (lr.union.is_some() || !self.stream.is_webrtc()
+                || !self.stream.is_secured() || lr.os_login.is_some()) {
+                return false;
+            }
             if !self.check_login_scope(&lr).await {
                 return false;
             }
@@ -3177,7 +3188,7 @@ impl Connection<'_> {
                 },
             );
 
-            if !crate::common::is_direct_ip_access(&lr.username) && lr.username != Config::get_id()
+            if !crate::live_mode::PAIR_ONLY && !crate::common::is_direct_ip_access(&lr.username) && lr.username != Config::get_id()
             {
                 self.send_login_error_before_close(crate::client::LOGIN_MSG_OFFLINE)
                     .await;
@@ -3226,6 +3237,14 @@ impl Connection<'_> {
                 crate::get_builtin_option(keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD) == "Y"
                     && is_logon();
 
+            if crate::live_mode::PAIR_ONLY {
+                // This connection has already received both local confirmations over DTLS.
+                // Preserve configured second-factor and whitelist checks.
+                self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::Click);
+                if !self.send_logon_response_and_keep_alive().await { return false; }
+                self.try_start_cm(lr.my_id, lr.my_name, self.authorized);
+                return true;
+            }
             if (password::approve_mode() == ApproveMode::Click && !allow_logon_screen_password)
                 || password::approve_mode() == ApproveMode::Both && !password::has_valid_password()
             {
@@ -5191,7 +5210,7 @@ impl Connection<'_> {
         }
         if let Ok(q) = o.lock_after_session_end.enum_value() {
             if q != BoolOption::NotSet {
-                self.lock_after_session_end = q == BoolOption::Yes;
+                self.lock_after_session_end = !crate::live_mode::PAIR_ONLY && q == BoolOption::Yes;
             }
         }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -5256,7 +5275,7 @@ impl Connection<'_> {
         #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
         if let Ok(q) = o.enable_file_transfer.enum_value() {
             if q != BoolOption::NotSet {
-                self.enable_file_transfer = q == BoolOption::Yes;
+                self.enable_file_transfer = !crate::live_mode::PAIR_ONLY && q == BoolOption::Yes;
                 #[cfg(target_os = "windows")]
                 self.send_to_cm(ipc::Data::ClipboardFileEnabled(
                     self.file_transfer_enabled(),
@@ -5314,7 +5333,7 @@ impl Connection<'_> {
             }
         }
         // For compatibility with old versions ( < 1.2.4 ).
-        if hbb_common::get_version_number(&self.lr.version)
+        if !crate::live_mode::PAIR_ONLY && hbb_common::get_version_number(&self.lr.version)
             < hbb_common::get_version_number("1.2.4")
         {
             if let Ok(q) = o.privacy_mode.enum_value() {

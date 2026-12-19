@@ -218,6 +218,9 @@ pub async fn create_tcp_connection(
     secure: bool,
     meta: ConnectionMeta,
 ) -> ResultType<()> {
+    if crate::live_mode::PAIR_ONLY && (!stream.is_webrtc() || !stream.is_secured()) {
+        bail!("Unpaired transport");
+    }
     let mut stream = stream;
     // The address the connection layer keys on, whitelist and admission alike.
     let addr = hbb_common::try_into_v4(addr);

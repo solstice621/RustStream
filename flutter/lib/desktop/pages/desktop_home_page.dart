@@ -26,6 +26,7 @@ import 'package:window_size/window_size.dart' as window_size;
 import '../widgets/button.dart';
 import '../widgets/live_mac_permissions.dart';
 import '../widgets/live_studio.dart';
+import '../widgets/pair_studio.dart';
 import '../widgets/stream_art.dart';
 import '../widgets/stream_settings.dart';
 
@@ -67,6 +68,19 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     super.build(context);
     return _buildBlock(child: Obx(() {
       final layout = DesktopTabPage.homeLayout;
+      if (!isWeb && (isWindows || isMacOS)) {
+        return PairStudio(
+          chinese: Localizations.localeOf(context).languageCode == 'zh',
+          canHost: !bind.isOutgoingOnly(),
+          canJoin: !bind.isIncomingOnly(),
+          read: () => bind.mainGetOption(key: pairChannel),
+          write: (value) => bind.mainSetOption(key: pairChannel, value: value),
+          onReady: (peer) => connect(context, peer),
+          permissions: isMacOS && !bind.isOutgoingOnly() &&
+              bind.mainGetBuildinOption(key: kOptionHideHelpCards) != 'Y'
+              ? _macPermissions(studio: true) : null,
+        );
+      }
       if (layout == StudioLayout.classic) {
         return _classicHome(context, bind.isIncomingOnly());
       }

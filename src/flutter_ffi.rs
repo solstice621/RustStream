@@ -1013,6 +1013,8 @@ pub fn main_get_http_status(url: String) -> Option<String> {
 }
 
 pub fn main_get_option(key: String) -> String {
+    #[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
+    if key == "ruststream-pair-v1" { return crate::pairing::status(); }
     get_option(key)
 }
 
@@ -1025,6 +1027,8 @@ pub fn main_get_error() -> String {
 }
 
 pub fn main_set_option(key: String, value: String) -> hbb_common::anyhow::Result<()> {
+    #[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
+    if key == "ruststream-pair-v1" { return crate::pairing::command(&value); }
     if key == "2fa"
         || key == keys::OPTION_ENABLE_TRUSTED_DEVICES
         || key == keys::OPTION_TRUSTED_DEVICE_EXPIRATION

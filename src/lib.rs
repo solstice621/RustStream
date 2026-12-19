@@ -15,6 +15,8 @@ mod server;
 pub use self::server::*;
 mod client;
 mod live_mode;
+#[cfg(all(feature = "flutter", any(windows, target_os = "macos")))]
+mod pairing;
 mod live_voice;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod live_modifiers;
