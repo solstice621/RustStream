@@ -50,7 +50,6 @@ class DesktopTabPage extends StatefulWidget {
 
 class _DesktopTabPageState extends State<DesktopTabPage> {
   final tabController = DesktopTabController(tabType: DesktopTabType.main);
-  final _tools = false.obs;
 
   _DesktopTabPageState() {
     DesktopTabPage.liveMode.value = !isWeb &&
@@ -64,9 +63,8 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
         selectedIcon: Icons.home_sharp,
         unselectedIcon: Icons.home_outlined,
         closable: false,
-        page: DesktopHomePage(
-          tools: _tools,
-          key: const ValueKey(kTabLabelHomePage),
+        page: const DesktopHomePage(
+          key: ValueKey(kTabLabelHomePage),
         )));
     if (bind.isIncomingOnly()) {
       tabController.onSelected = (key) {
@@ -116,15 +114,8 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
     final settings = state.selected == 1;
     return StudioHeader(
       translate: translate,
-      tools: settings || _tools.value,
-      toggleTools: !settings && (layout == StudioLayout.host || isWindows || isMacOS) ? null : () {
-        if (settings) {
-          _tools.value = false;
-          tabController.remove(1);
-        } else {
-          _tools.toggle();
-        }
-      },
+      tools: settings,
+      toggleTools: settings ? () => tabController.remove(1) : null,
       settings: settings || bind.isDisableSettings()
           ? null
           : DesktopTabPage.onAddSetting,
