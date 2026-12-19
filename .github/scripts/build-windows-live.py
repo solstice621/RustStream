@@ -60,9 +60,9 @@ def verify_x64(path):
 def verify_studio(snapshot):
     # A Rust core version alone cannot distinguish a stale Flutter frontend.
     data = snapshot.read_bytes()
-    marker = "RustStream P2P 1"
+    marker = "RustStream Share 2"
     if marker.encode("ascii") not in data and marker.encode("utf-16le") not in data:
-        raise RuntimeError("Wrong Flutter UI in data/app.so. Rebuild from the complete P2P 1 kit.")
+        raise RuntimeError("Wrong Flutter UI in data/app.so. Rebuild from the complete Share 2 kit.")
 
 
 def package(release):
@@ -73,7 +73,7 @@ def package(release):
         if not (release / name).stat().st_size:
             raise RuntimeError(f"Empty runtime asset {name}")
     verify_studio(release / "data/app.so")
-    if b"RustStream/pair/v1" not in (release / "librustdesk.dll").read_bytes():
+    if b"RustStream/pair/v2" not in (release / "librustdesk.dll").read_bytes():
         raise RuntimeError("The native library does not include the P2P pairing bridge.")
     if (release / "RustDesk.exe").exists():
         raise RuntimeError("Mixed release directory. Close previous builds and retry in a fresh folder.")
@@ -83,11 +83,11 @@ def package(release):
         raise RuntimeError(f"Unexpected client version {result.stdout!r}")
     out = ROOT / "dist"
     out.mkdir(exist_ok=True)
-    zip_path = out / "RustStream-P2P-windows-x64.zip"
+    zip_path = out / "RustStream-Share2-windows-x64.zip"
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(release.rglob("*")):
             if path.is_file() and path.suffix.lower() not in {".pdb", ".exp", ".lib"}:
-                archive.write(path, "RustStream-P2P/" + path.relative_to(release).as_posix())
+                archive.write(path, "RustStream-Share2/" + path.relative_to(release).as_posix())
     with zipfile.ZipFile(zip_path) as archive:
         if archive.testzip() is not None:
             raise RuntimeError("ZIP CRC check failed")

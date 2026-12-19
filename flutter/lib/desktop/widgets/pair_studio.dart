@@ -5,8 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'stream_art.dart';
 
-/// Ephemeral commands. The native bridge intercepts this before option storage.
-const pairChannel = 'ruststream-pair-v1';
+const pairChannel = 'ruststream-pair-v2';
 
 class PairStudio extends StatefulWidget {
   const PairStudio(
@@ -29,12 +28,10 @@ class PairStudio extends StatefulWidget {
 }
 
 class _PairStudioState extends State<PairStudio> {
-  final packet = TextEditingController();
-  final secret = TextEditingController();
+  final input = TextEditingController();
   Map<String, dynamic> session = {};
-  bool qr = false;
-  bool joining = false, lan = false, busy = false, reading = false;
-  String launched = '', note = '';
+  bool qr = false, lan = false, busy = false, reading = false;
+  String launched = '', note = '', pendingCopy = '';
   Timer? timer;
   int revision = 0;
   String t(String cn, String en) => widget.chinese ? cn : en;
@@ -43,18 +40,19 @@ class _PairStudioState extends State<PairStudio> {
   @override
   void initState() {
     super.initState();
-    joining = !widget.canHost;
     refresh();
     timer = Timer.periodic(const Duration(milliseconds: 350), (_) {
-      if (phase != 'idle' && phase != 'error' && phase != 'done') refresh();
+      if (phase != 'idle' && phase != 'error' && phase != 'done' ||
+          pendingCopy.isNotEmpty) {
+        refresh();
+      }
     });
   }
 
   @override
   void dispose() {
     timer?.cancel();
-    packet.dispose();
-    secret.dispose();
+    input.dispose();
     super.dispose();
   }
 
@@ -66,310 +64,363 @@ class _PairStudioState extends State<PairStudio> {
       final raw = await widget.read();
       if (!mounted || seq != revision) return;
       final s = jsonDecode(raw) as Map<String, dynamic>? ?? {};
-      if (phase != (s['phase'] ?? 'idle')) {
+      if (phase != (s['phase'] ?? 'idle') || s['id'] != session['id']) {
         qr = false;
-        packet.clear();
-        secret.clear();
+        input.clear();
         note = '';
       }
       setState(() => session = s);
-      if (phase == 'ready' && launched != s['id']) {
+      // Only a local action may write to the clipboard, never a restored window
+      // or a subsequent poll of the same packet.
+      if (phase == pendingCopy) {
+        pendingCopy = '';
+        await copy();
+      } else if (phase == 'error' || phase == 'done') {
+        pendingCopy = '';
+      } else if (phase == 'ready' && launched != s['id']) {
         launched = s['id'];
         widget.onReady(s['peer']);
       }
     } catch (_) {
       if (mounted) {
-        setState(() => note = t('读取配对状态失败', 'Cannot read pairing status'));
+        setState(() => note = t('暂时无法读取直播状态。', 'Cannot read stream status.'));
       }
     } finally {
       reading = false;
     }
   }
 
-  Future<void> send(String op) async {
+  Future<void> send(String op, [String? text]) async {
     if (busy) return;
     revision++;
     setState(() {
       busy = true;
       note = '';
+      pendingCopy = '';
     });
     try {
       await widget.write(jsonEncode({
         'op': op,
         'id': session['id'],
         'lan': lan,
-        if (op == 'join') 'invite': packet.text.trim(),
-        if (op == 'join') 'key': secret.text.trim(),
-        if (op == 'answer') 'answer': packet.text.trim(),
-        if (op == 'confirm') 'code': session['code'],
+        if (op == 'join') 'invite': text,
+        if (op == 'answer') 'answer': text,
       }));
       if (!mounted) return;
-      packet.clear();
-      secret.clear();
-      if (op == 'cancel') joining = !widget.canHost;
+      if (op == 'host') pendingCopy = 'invite';
+      if (op == 'join') pendingCopy = 'answer';
     } catch (_) {
       if (mounted) {
-        setState(() => note = t(
-            '操作未完成，请检查服务状态或重新配对。', 'Check service status or restart pairing.'));
+        setState(() => note = op == 'answer'
+            ? t('应答无效，请重新粘贴这次直播的应答。', 'Paste the reply for this invitation.')
+            : t('操作失败，请检查服务状态后重试。', 'Check service status and try again.'));
       }
     } finally {
       if (mounted) {
-        setState(() => busy = false);
         while (reading && mounted) {
           await Future<void>.delayed(const Duration(milliseconds: 30));
         }
-        if (mounted) await refresh();
+        if (mounted) {
+          setState(() => busy = false);
+          await refresh();
+        }
       }
     }
   }
 
-  Future<void> copy(String field, String message) async {
-    await Clipboard.setData(ClipboardData(text: session[field]));
-    if (mounted) setState(() => note = message);
+  Future<void> copy() async {
+    final id = session['id'];
+    final step = phase;
+    final text = session['packet'];
+    if (text is! String || text.isEmpty) return;
+    String message;
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+      message = step == 'invite'
+          ? t('分享密钥已复制，请私发给一位观众。',
+              'Key copied. Send it privately to one viewer.')
+          : t('应答已复制，请立即发回房主。', 'Reply copied. Send it to the host now.');
+    } catch (_) {
+      message =
+          t('未能复制，请点击下方的复制按钮重试。', 'Copy failed. Use the copy button to retry.');
+    }
+    if (mounted && session['id'] == id && phase == step) {
+      setState(() => note = message);
+    }
   }
 
-  Widget get qrToggle => action(
-      qr ? t('收起二维码', 'Hide QR') : t('显示二维码', 'Show QR'),
-      () => setState(() => qr = !qr));
+  void submit(String raw, bool reply) {
+    input.clear();
+    if (busy || phase != (reply ? 'invite' : 'idle')) return;
+    final text = raw.trim();
+    if (text.length > 49152 || !text.startsWith(reply ? 'RA2.' : 'RS2.')) {
+      setState(() => note = reply
+          ? t('请粘贴观众发回的应答。', 'Paste the viewer’s reply.')
+          : t('请粘贴房主发来的完整分享密钥。', 'Paste the complete share key.'));
+      return;
+    }
+    send(reply ? 'answer' : 'join', text);
+  }
 
-  Widget get qrPacket => Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: QrImageView(
-          data: session['packet'],
-          size: 320,
-          backgroundColor: Colors.white,
-          errorStateBuilder: (_, __) => Text(
-              t('内容较长，请改用复制。', 'Use Copy for a long message.'),
-              style: const TextStyle(color: Colors.black))));
+  Future<void> paste(bool reply) async {
+    final id = session['id'];
+    final seq = revision;
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      if (mounted && seq == revision && session['id'] == id) {
+        submit(data?.text ?? '', reply);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => note = t('请使用键盘粘贴。', 'Use the paste shortcut.'));
+      }
+    }
+  }
 
+  Widget field({required bool reply}) => TextField(
+      key: ValueKey(reply),
+      controller: input,
+      enabled: !busy,
+      obscureText: true,
+      autocorrect: false,
+      enableSuggestions: false,
+      enableIMEPersonalizedLearning: false,
+      maxLines: 1,
+      onChanged: (value) {
+        if (value.isNotEmpty) submit(value, reply);
+      },
+      cursorColor: streamAccent,
+      style: const TextStyle(color: Colors.white, fontSize: 14),
+      decoration: InputDecoration(
+          hintText: reply
+              ? t('粘贴观众的应答', 'Paste viewer reply')
+              : t('粘贴分享密钥', 'Paste share key'),
+          hintStyle: const TextStyle(color: streamMuted, fontSize: 14),
+          filled: true,
+          fillColor: streamCanvas,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+          border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(13),
+              borderSide: BorderSide.none),
+          focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(13),
+              borderSide: const BorderSide(color: streamAccent)),
+          suffixIcon: Padding(
+              padding: const EdgeInsets.all(6),
+              child: TextButton(
+                  style: TextButton.styleFrom(
+                      foregroundColor: streamCanvas,
+                      backgroundColor: streamAccent,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(9))),
+                  onPressed: busy ? null : () => paste(reply),
+                  child: Text(t('粘贴', 'Paste'),
+                      style: const TextStyle(fontWeight: FontWeight.bold))))));
+
+  Widget title(String value) => Text(value,
+      style: const TextStyle(
+          color: Colors.white, fontSize: 24, fontWeight: FontWeight.w700));
   Widget label(String text) => Padding(
-      padding: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.symmetric(vertical: 10),
       child: Text(text,
-          style:
-              const TextStyle(fontSize: 14, color: streamMuted, height: 1.5)));
+          style: const TextStyle(
+              color: Color(0xffd8d8e4), fontSize: 14, height: 1.5)));
 
-  Widget action(String text, VoidCallback fn, {bool primary = false}) {
-    final style = TextButton.styleFrom(
-        foregroundColor: primary ? streamCanvas : Colors.white,
-        backgroundColor: primary ? streamAccent : const Color(0xff353747),
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)));
-    return TextButton(
-        onPressed: busy ? null : fn,
-        style: style,
-        child: Text(text, style: const TextStyle(fontWeight: FontWeight.w700)));
-  }
+  Widget action(String text, VoidCallback fn, {bool primary = false}) =>
+      TextButton(
+          onPressed: busy ? null : fn,
+          style: TextButton.styleFrom(
+              foregroundColor: primary ? streamCanvas : Colors.white,
+              backgroundColor: primary ? streamAccent : const Color(0xff343443),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12))),
+          child:
+              Text(text, style: const TextStyle(fontWeight: FontWeight.w700)));
 
-  Widget input(String hint, TextEditingController ctrl,
-          {bool keyField = false}) =>
-      Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: TextField(
-              controller: ctrl,
-              key: ValueKey(hint),
-              autocorrect: false,
-              enableSuggestions: false,
-              obscureText: keyField,
-              maxLines: 1,
-              maxLength: keyField ? 64 : 49152,
-              style: const TextStyle(color: Colors.white, fontSize: 14),
-              decoration: InputDecoration(
-                  counterText: '',
-                  hintText: hint,
-                  hintStyle: const TextStyle(color: streamMuted),
-                  filled: true,
-                  fillColor: streamCanvas,
-                  border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                  suffixIcon: IconButton(
-                      icon: const Icon(Icons.content_paste_rounded,
-                          size: 18, color: streamMuted),
-                      tooltip: t('粘贴', 'Paste'),
-                      onPressed: () async {
-                        final seq = revision;
-                        final data =
-                            await Clipboard.getData(Clipboard.kTextPlain);
-                        if (mounted && seq == revision && data?.text != null) {
-                          final text = data!.text!.trim();
-                          if (text.length <= (keyField ? 64 : 49152)) {
-                            ctrl.text = text;
-                          }
-                        }
-                      }))));
+  Widget get options => PopupMenuButton<bool>(
+      tooltip: t('更多选项', 'More options'),
+      icon: const Icon(Icons.more_horiz, color: Colors.white),
+      onSelected: (value) => setState(() => lan = value),
+      itemBuilder: (_) => [
+            CheckedPopupMenuItem(
+                value: !lan,
+                checked: lan,
+                child: Text(t('允许共享局域网地址（仅限可信网络）',
+                    'Include local addresses on a trusted network')))
+          ]);
 
-  Widget buttons(List<Widget> list) =>
-      Wrap(spacing: 10, runSpacing: 10, children: list);
-  Widget get cancel => action(t('取消配对', 'Cancel'), () => send('cancel'));
+  Widget panel(List<Widget> children, {bool landscape = false}) => ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: Stack(children: [
+        if (landscape)
+          const Positioned.fill(
+              child: RepaintBoundary(
+                  child: CustomPaint(painter: StreamHorizon()))),
+        Container(
+            width: double.infinity,
+            constraints: BoxConstraints(minHeight: landscape ? 190 : 0),
+            padding: const EdgeInsets.all(22),
+            decoration: landscape
+                ? const BoxDecoration(
+                    gradient: LinearGradient(colors: [
+                    Color(0xf0101117),
+                    Color(0xc0231e35),
+                    Color(0x33101117)
+                  ], stops: [
+                    0,
+                    .48,
+                    1
+                  ]))
+                : const BoxDecoration(color: streamPanel),
+            child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: children)),
+      ]));
 
   String get error {
     switch (session['error']) {
       case 'address':
-        return t('没有可用的公网地址。请检查网络，或在同一可信局域网内重新配对并允许本地地址。',
-            'No public candidate. Check your network or enable local addresses on a trusted LAN.');
+        return t('无法连接。在同一可信网络内，可从更多选项开启局域网地址后重试。',
+            'No connection. On a trusted LAN, try enabling local addresses in More options.');
       case 'invalid':
-        return t('邀请或应答无效。请检查配对密钥、有效期和双方的网络选项。',
-            'Check the invitation, key, expiry and network options.');
+        return t('分享密钥无效或已过期，请房主重新生成。',
+            'The share key is invalid or expired. Ask for a new key.');
       case 'replay':
-        return t(
-            '此邀请已使用，请主播重新创建。', 'Invitation already used. Request a new one.');
+        return t('分享密钥已使用，请房主重新生成。',
+            'This key has already been used. Request a new one.');
       case 'verify':
-        return t('安全验证失败，已断开连接。', 'Authentication failed. Disconnected.');
+        return t('验证失败，连接已关闭。', 'Verification failed. Disconnected.');
       case 'expired':
-        return t('配对超时，请重新创建邀请。', 'Pairing expired. Start again.');
+        return t('分享密钥已过期，请重新生成。', 'Key expired. Start again.');
       default:
-        return t('未能建立直连。可能是应答超时、对方取消或网络限制。未使用中继。',
-            'Direct connection failed or was cancelled. No relay was used.');
+        return t('未能连接，对方可能已取消或应答已超时。请重新生成密钥。',
+            'Connection failed or timed out. Start again with a new key.');
     }
   }
 
   List<Widget> content() {
-    final code = session['code'] as String? ?? '';
-    final host = session['host'] == true;
-    final expires = session['expires'] as int?;
-    final left = expires == null
-        ? 0
-        : (expires - DateTime.now().millisecondsSinceEpoch ~/ 1000)
-            .clamp(0, 300);
-    Widget title(String text) => Padding(
-        padding: const EdgeInsets.only(bottom: 10),
-        child: Text(text,
-            style: const TextStyle(
-                color: Colors.white,
-                fontSize: 26,
-                fontWeight: FontWeight.w700)));
+    final expires = session['expires'] as int? ?? 0;
+    final left =
+        (expires - DateTime.now().millisecondsSinceEpoch ~/ 1000).clamp(0, 300);
+    final time = '${left ~/ 60}:${(left % 60).toString().padLeft(2, '0')}';
     switch (phase) {
       case 'idle':
         return [
-          title(joining
-              ? t('加入直播', 'Join a stream')
-              : t('私密直播', 'Private stream')),
-          if (!joining)
-            label(t('邀请一位观众。双方核对安全码后，才会共享画面和声音。',
-                'Invite one viewer. Sharing starts only after you both verify the code.')),
-          if (joining) ...[
-            label(t('先准备好将应答发回主播。生成后请立即发送。',
-                'Be ready to send your reply to the host immediately.')),
-            input(t('粘贴主播的邀请', 'Paste invitation'), packet),
-            input(t('粘贴单独收到的配对密钥', 'Paste the separate pairing key'), secret,
-                keyField: true),
-          ],
-          buttons([
-            if (!joining && widget.canHost)
-              action(t('创建一次性邀请', 'Create invitation'), () => send('host'),
+          if (widget.canHost)
+            panel([
+              Row(children: [
+                Expanded(child: title(t('我的直播间', 'My stream'))),
+                options
+              ]),
+              label(t('持有密钥的人可直接观看你的屏幕，请勿公开分享。',
+                  'Anyone with the key can view your screen. Keep it private.')),
+              action(t('生成并复制分享密钥', 'Create and copy share key'),
+                  () => send('host'),
                   primary: true),
-            if (!joining && widget.canJoin)
-              action(t('加入直播', 'Join a stream'),
-                  () => setState(() => joining = true)),
-            if (joining)
-              action(t('生成应答', 'Create reply'), () => send('join'),
-                  primary: true),
-            if (joining && widget.canHost)
-              action(t('返回', 'Back'), () {
-                packet.clear();
-                secret.clear();
-                setState(() => joining = false);
-              }),
-          ]),
-          const SizedBox(height: 12),
-          Row(children: [
-            Checkbox(
-                value: lan,
-                activeColor: streamAccent,
-                side: const BorderSide(color: streamMuted),
-                onChanged: (v) => setState(() => lan = v == true)),
-            Expanded(
-                child: Text(
-                    t('允许共享局域网地址，仅在可信网络开启',
-                        'Include private addresses on a trusted network'),
-                    style: const TextStyle(color: streamMuted, fontSize: 13)))
-          ]),
+              if (!widget.canJoin && note.isNotEmpty) label(note),
+            ], landscape: true),
+          if (widget.canJoin)
+            panel([
+              Row(children: [
+                Expanded(child: title(t('加入直播', 'Join a stream'))),
+                if (!widget.canHost) options
+              ]),
+              const SizedBox(height: 14),
+              field(reply: false),
+              if (note.isNotEmpty) label(note),
+            ]),
         ];
       case 'invite':
-        return [
-          title(t('发送邀请 · 剩余 $left 秒', 'Send invitation · $left s')),
-          label(t('将邀请和配对密钥分两个可信渠道发送。请勿发到群聊。',
-              'Send the invitation and key via separate trusted channels.')),
-          buttons([
-            action(t('复制邀请', 'Copy invitation'),
-                () => copy('packet', t('已复制邀请', 'Invitation copied'))),
-            action(
-                t('复制配对密钥', 'Copy key'),
-                () => copy(
-                    'key',
-                    t('已复制密钥，请通过另一个渠道发送',
-                        'Key copied. Use a different channel.'))),
-            qrToggle
-          ]),
-          if (qr) qrPacket,
-          const SizedBox(height: 18),
-          input(t('粘贴观众的应答', 'Paste reply'), packet),
-          buttons([
-            action(t('验证应答', 'Check reply'), () => send('answer'),
-                primary: true),
-            cancel
-          ])
-        ];
       case 'answer':
+        final host = phase == 'invite';
         return [
-          title(t('立即发回应答 · $left 秒', 'Return reply now · $left s')),
-          label(t('请主播立即粘贴并验证。等待直连期间保持窗口打开。',
-              'Ask the host to paste and check the reply now. Keep this window open.')),
-          buttons([
-            action(t('复制应答', 'Copy reply'),
-                () => copy('packet', t('已复制应答', 'Reply copied')),
-                primary: true),
-            qrToggle,
-            cancel
-          ]),
-          if (qr) qrPacket
-        ];
-      case 'verify':
-        return [
-          title(t('核对安全码 · $left 秒', 'Check security code · $left s')),
-          Text(
-              code.length == 8
-                  ? '${code.substring(0, 4)}  ${code.substring(4)}'
-                  : code,
-              style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 32,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 2)),
-          const SizedBox(height: 14),
-          label(t('请和对方通话，逐位核对这 8 个数字。不一致或无法确认身份，请拒绝连接。',
-              'Compare all eight digits over a trusted call. Reject if uncertain.')),
-          buttons([
-            action(
+          panel([
+            title(host
+                ? t('等待观众加入', 'Waiting for a viewer')
+                : t('把应答发给房主', 'Send your reply')),
+            label(note.isNotEmpty
+                ? note
+                : host
+                    ? t('仅分享给一位可信观众。', 'Share only with one trusted viewer.')
+                    : t('请将应答发给房主。', 'Send the reply to the host.')),
+            Text(
                 host
-                    ? t('一致，批准直播', 'Match · Start sharing')
-                    : t('一致，确认观看', 'Match · Watch'),
-                () => send('confirm'),
-                primary: true),
-            action(t('拒绝连接', 'Reject'), () => send('cancel'))
-          ])
+                    ? t('密钥有效期剩余 $time', 'Key expires in $time')
+                    : t('请房主在 $time 内粘贴应答',
+                        'Ask the host to paste within $time'),
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600)),
+            const SizedBox(height: 16),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              action(host ? t('复制分享密钥', 'Copy key') : t('复制应答', 'Copy reply'),
+                  copy),
+              action(qr ? t('收起二维码', 'Hide QR') : t('显示二维码', 'Show QR'),
+                  () => setState(() => qr = !qr)),
+              action(host ? t('撤销密钥', 'Revoke key') : t('取消', 'Cancel'),
+                  () => send('cancel')),
+            ]),
+            if (qr) ...[
+              if (host)
+                label(t('二维码包含完整分享密钥，请勿公开。',
+                    'This QR contains the full key. Keep it private.')),
+              Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: QrImageView(
+                      data: session['packet'],
+                      size: 300,
+                      backgroundColor: Colors.white,
+                      errorStateBuilder: (_, __) => Text(
+                          t('内容较长，请改用复制。', 'Use Copy for a long message.'),
+                          style: const TextStyle(color: Colors.black))))
+            ],
+          ], landscape: true),
+          if (host)
+            panel([
+              title(t('手动连接', 'Manual connection')),
+              label(t('仅在观众发回应答时使用。粘贴后自动开播。',
+                  'If the viewer sends a reply, paste it here to start sharing.')),
+              field(reply: true),
+            ]),
         ];
       case 'done':
         return [
-          title(t('已完成配对', 'Paired')),
-          label(t('这份邀请已失效。断线后需要重新配对。',
-              'This invitation is used. Reconnect with a fresh invitation.')),
-          action(t('返回直播间', 'Back to studio'), () => send('cancel'))
+          panel([
+            title(t('已建立连接', 'Connection established')),
+            label(t('邀请其他观众时请生成新密钥。',
+                'The key has been used. Create a fresh key for another viewer.')),
+            action(t('返回首页', 'Back to home'), () => send('cancel')),
+          ], landscape: true)
         ];
       case 'error':
         return [
-          title(t('配对已结束', 'Pairing ended')),
-          label(error),
-          action(t('重新开始', 'Start again'), () => send('cancel'), primary: true)
+          panel([
+            title(t('连接已结束', 'Connection ended')),
+            label(error),
+            action(t('重新开始', 'Start again'), () => send('cancel'),
+                primary: true)
+          ])
         ];
       default:
         return [
-          title(phase == 'gather'
-              ? t('正在获取网络地址', 'Gathering addresses')
-              : t('等待安全连接', 'Waiting for secure connection')),
-          const LinearProgressIndicator(
-              color: streamAccent, backgroundColor: streamBorder),
-          const SizedBox(height: 18),
-          cancel
+          panel([
+            title(phase == 'gather'
+                ? (session['host'] == true
+                    ? t('正在生成分享密钥…', 'Creating share key…')
+                    : t('正在加入直播…', 'Joining stream…'))
+                : t('正在连接…', 'Connecting…')),
+            const SizedBox(height: 20),
+            const LinearProgressIndicator(
+                color: streamAccent, backgroundColor: streamBorder),
+            const SizedBox(height: 18),
+            action(t('取消', 'Cancel'), () => send('cancel')),
+            if (note.isNotEmpty) label(note),
+          ], landscape: true)
         ];
     }
   }
@@ -385,46 +436,10 @@ class _PairStudioState extends State<PairStudio> {
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        ClipRRect(
-                            borderRadius: BorderRadius.circular(20),
-                            child: Stack(children: [
-                              const Positioned.fill(
-                                  child: RepaintBoundary(
-                                      child: CustomPaint(
-                                          painter: StreamHorizon()))),
-                              Container(
-                                  width: double.infinity,
-                                  color: const Color(0x8a101117),
-                                  padding: const EdgeInsets.all(24),
-                                  child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        const Row(children: [
-                                          Icon(Icons.lock_outline,
-                                              size: 16, color: streamAccent),
-                                          SizedBox(width: 7),
-                                          Text('WEBRTC   /   P2P',
-                                              style: TextStyle(
-                                                  color: streamAccent,
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w700,
-                                                  letterSpacing: 1.6))
-                                        ]),
-                                        const SizedBox(height: 18),
-                                        ...content(),
-                                        if (note.isNotEmpty)
-                                          Padding(
-                                              padding: const EdgeInsets.only(
-                                                  top: 14),
-                                              child: Text(note,
-                                                  style: const TextStyle(
-                                                      color: Colors.white))),
-                                      ]))
-                            ])),
-                        const SizedBox(height: 14),
-                        label(t('直连会向对方透露 IP 地址。公共 STUN 用于查找地址，连接失败时不会转入中继。',
-                            'Peers see each other’s IP. Public STUN discovers addresses. No relay fallback.')),
+                        for (final card in content()) ...[
+                          card,
+                          const SizedBox(height: 14)
+                        ],
                         if (widget.permissions != null) widget.permissions!,
                       ])))));
 }

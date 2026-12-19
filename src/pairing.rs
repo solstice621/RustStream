@@ -1,4 +1,5 @@
-//! Manual signaling for native desktop Studio. No ID lookup or relay fallback.
+//! Serverless signaling for native desktop Studio. No ID lookup or relay fallback.
+mod return_path;
 mod wire;
 
 use base::config::keys;
@@ -6,10 +7,7 @@ use hbb_common::{
     anyhow::{anyhow, ensure},
     bail,
     config::{self, Config},
-    sodiumoxide::{
-        crypto::{secretbox, sign},
-        randombytes::randombytes,
-    },
+    sodiumoxide::crypto::{secretbox, sign},
     tokio::{
         self,
         sync::{mpsc, oneshot},
@@ -19,7 +17,6 @@ use hbb_common::{
     ResultType, Stream,
 };
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::sync::{Mutex, Once};
 use wire::{hash, now, Description, TTL};
 
@@ -60,7 +57,6 @@ struct Job {
     host: bool,
     lan: bool,
     invite: String,
-    key: String,
     input: mpsc::Receiver<String>,
     cancelled: Option<oneshot::Receiver<()>>,
 }
@@ -163,7 +159,6 @@ pub fn command(text: &str) -> ResultType<()> {
             host,
             lan: v["lan"] == true,
             invite: v["invite"].as_str().unwrap_or_default().trim().into(),
-            key: v["key"].as_str().unwrap_or_default().trim().into(),
             input: rx,
             cancelled: Some(cancelled),
         };
@@ -190,9 +185,21 @@ pub fn command(text: &str) -> ResultType<()> {
     }
     let input = match op {
         "answer" if hub.view["phase"] == "invite" => {
-            v["answer"].as_str().unwrap_or_default().trim().to_string()
+            let answer = v["answer"].as_str().unwrap_or_default().trim();
+            let share = hub.view["packet"]
+                .as_str()
+                .ok_or_else(|| anyhow!("missing share"))?;
+            // Do not consume the pending invitation on an accidental paste.
+            let d = Description::open(
+                answer,
+                &wire::share_key(share)?,
+                &hash(share),
+                hub.view["lan"] == true,
+            )
+            .map_err(|_| anyhow!("Invalid reply"))?;
+            ensure!(hub.view["expires"] == d.expires, "Invalid reply");
+            answer.to_owned()
         }
-        "confirm" if hub.view["phase"] == "verify" && v["code"] == hub.view["code"] => "yes".into(),
         _ => bail!("Invalid pairing state"),
     };
     hub.input
@@ -261,8 +268,7 @@ async fn deliver(job: Job, stream: Stream) {
 }
 
 fn open_invitation(job: &Job) -> ResultType<(secretbox::Key, Description)> {
-    let key =
-        secretbox::Key::from_slice(&crate::decode64(&job.key)?).ok_or_else(|| anyhow!("key"))?;
+    let key = wire::share_key(&job.invite)?;
     let d = Description::open(&job.invite, &key, "", job.lan)?;
     Ok((key, d))
 }
@@ -277,7 +283,6 @@ async fn pair(job: &mut Job) -> ResultType<Stream> {
         let expires = d.expires;
         (key, Some(d), expires)
     };
-    job.key.clear();
     let remote = offer
         .as_ref()
         .map(Description::endpoint)
@@ -287,33 +292,56 @@ async fn pair(job: &mut Job) -> ResultType<Stream> {
         bail!("transport")
     };
     w.set_max_packet_length(512);
-    let endpoint = timeout(Duration::from_secs(15), w.get_local_endpoint()).await??;
+    let (endpoint, inbox) = tokio::join!(
+        timeout(Duration::from_secs(15), w.get_local_endpoint()),
+        return_path::Inbox::prepare(job.host),
+    );
+    let endpoint = endpoint??;
     let request = if job.host {
         String::new()
     } else {
         hash(&job.invite)
     };
-    let local = Description::local(&endpoint, pk, request, expires, job.lan)?;
+    let mut local = Description::local(&endpoint, pk, request, expires, job.lan)?;
+    if job.host {
+        inbox.advertise(&mut local);
+    }
     let packet = local.seal(&key)?;
     let (other, invite, answer) = if let Some(d) = offer {
-        show(
-            &job.id,
-            json!({"phase":"answer","packet":packet,"expires":expires.min(now()?+25)}),
-        );
+        let deadline = expires.min(now()? + 25);
+        show(&job.id, json!({"phase":"connecting"}));
+        let connected = w.wait_connected(25000);
+        tokio::pin!(connected);
+        tokio::select! {
+            result = &mut connected => result?,
+            accepted = return_path::send(&d, &packet) => {
+                ensure!(now()? < deadline, "expired");
+                if !accepted {
+                    show(&job.id, json!({"phase":"answer","packet":packet,"expires":deadline}));
+                }
+                connected.await?;
+            }
+        }
         (d, job.invite.clone(), packet)
     } else {
         show(
             &job.id,
-            json!({"phase":"invite","packet":packet,"key":crate::encode64(key.0),"expires":expires}),
+            json!({"phase":"invite","packet":packet,"expires":expires,"lan":job.lan}),
         );
-        let answer = job.input.recv().await.ok_or_else(|| anyhow!("closed"))?;
+        let answer = tokio::select! {
+            biased;
+            manual=job.input.recv()=>manual.ok_or_else(||anyhow!("closed"))?,
+            direct=inbox.receive(&packet,&key,expires,job.lan)=>direct,
+        };
+        drop(inbox);
+        show(&job.id, json!({"phase":"waiting"}));
         let d = Description::open(&answer, &key, &hash(&packet), job.lan)
             .map_err(|_| anyhow!("invalid answer"))?;
         ensure!(d.expires == expires, "invalid answer");
         w.set_remote_endpoint(&d.endpoint()).await?;
+        w.wait_connected(25000).await?;
         (d, packet, answer)
     };
-    w.wait_connected(25000).await?;
     ensure!(now()? < expires, "expired");
     ensure!(
         w.is_relayed().await == Some(false)
@@ -321,10 +349,10 @@ async fn pair(job: &mut Job) -> ResultType<Stream> {
             && w.remote_dtls_fingerprint().await? == wire::fingerprint(&other.sdp)?,
         "verification failed"
     );
-    let transcript = format!("RustStream/pair/v1/{}/{}", hash(&invite), hash(&answer));
+    let transcript = format!("RustStream/pair/v2/{}/{}", hash(&invite), hash(&answer));
     verify(
         w,
-        job,
+        job.host,
         &transcript,
         &sk,
         &sign::PublicKey(other.public),
@@ -336,69 +364,25 @@ async fn pair(job: &mut Job) -> ResultType<Stream> {
     Ok(stream)
 }
 
-async fn read(w: &mut WebRTCStream) -> ResultType<Vec<u8>> {
-    Ok(w.next_timeout(120000)
-        .await
-        .ok_or_else(|| anyhow!("closed"))??
-        .to_vec())
-}
-
-// Commit before revealing randomness so even a party controlling signaling cannot
-// choose its contribution after seeing the other side's comparison code.
+// Sharing a valid key grants viewing access. Each endpoint must still
+// prove possession of its ephemeral signing key on the bound DTLS channel.
 async fn verify(
     w: &mut WebRTCStream,
-    job: &mut Job,
+    host: bool,
     transcript: &str,
     sk: &sign::SecretKey,
     pk: &sign::PublicKey,
     expires: u64,
 ) -> ResultType<()> {
-    let role = if job.host { 0u8 } else { 1 };
-    let random = randombytes(32);
-    let proof = |side: u8, nonce: &[u8]| {
-        let mut h = Sha256::new();
-        h.update(transcript.as_bytes());
-        h.update([side]);
-        h.update(nonce);
-        h.finalize().to_vec()
-    };
-    w.send_raw(sign::sign(&proof(role, &random), sk)).await?;
-    let commitment =
-        sign::verify(&read(w).await?, pk).map_err(|_| anyhow!("verification failed"))?;
-    w.send_raw(random.clone()).await?;
-    let peer = read(w).await?;
-    ensure!(
-        peer.len() == 32 && commitment == proof(role ^ 1, &peer),
-        "verification failed"
-    );
-    let (a, b) = if job.host {
-        (random, peer)
-    } else {
-        (peer, random)
-    };
-    let mut h = Sha256::new();
-    h.update(transcript.as_bytes());
-    h.update(a);
-    h.update(b);
-    let digest = h.finalize();
-    let code = format!(
-        "{:08}",
-        u64::from_be_bytes(digest[..8].try_into()?) % 100_000_000
-    );
-    show(
-        &job.id,
-        json!({"phase":"verify","code":code,"host":job.host,"expires":expires}),
-    );
-    ensure!(
-        job.input.recv().await.as_deref() == Some("yes") && now()? < expires,
-        "expired"
-    );
-    let approval = |side| [b"approved".as_slice(), &[side], &digest[..]].concat();
-    w.send_raw(sign::sign(&approval(role), sk)).await?;
-    ensure!(
-        sign::verify(&read(w).await?, pk).ok() == Some(approval(role ^ 1)) && now()? < expires,
-        "verification failed"
-    );
+    let proof = |is_host: bool| format!("{transcript}/{}", if is_host { "host" } else { "viewer" });
+    w.send_raw(sign::sign(proof(host).as_bytes(), sk)).await?;
+    let incoming = w
+        .next_timeout(10000)
+        .await
+        .ok_or_else(|| anyhow!("closed"))??;
+    let verified = sign::verify(&incoming, pk).map_err(|_| anyhow!("verification failed"))?;
+    ensure!(verified == proof(!host).as_bytes(), "verification failed");
+    ensure!(now()? < expires, "expired");
     Ok(())
 }
 
@@ -415,7 +399,6 @@ mod tests {
                 host,
                 lan: true,
                 invite: String::new(),
-                key: String::new(),
                 input,
                 cancelled: Some(cancelled),
             },
@@ -427,7 +410,7 @@ mod tests {
     fn forged_expired_and_cross_session_answers_are_rejected() {
         crate::init_sodium();
         let key = secretbox::gen_key();
-        let mut d=Description{expires:now().unwrap()+120,public:[0;32],request:"session".into(),sdp:format!("m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 {}\r\na=candidate:1 1 udp 100 192.168.1.2 5000 typ host\r\n",vec!["A0";32].join(":"))};
+        let mut d=Description{expires:now().unwrap()+120,public:[0;32],returns:vec![],request:"session".into(),sdp:format!("m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 {}\r\na=candidate:1 1 udp 100 192.168.1.2 5000 typ host\r\n",vec!["A0";32].join(":"))};
         let msg = d.seal(&key).unwrap();
         assert!(Description::open(&msg, &key, "session", true).is_ok());
         assert!(Description::open(&msg, &key, "another", true).is_err());
@@ -441,10 +424,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn manual_pair_requires_both_approvals_and_delivers_data() {
+    async fn automatic_return_then_manual_fallback_both_deliver_data() {
+        connect(true).await;
+        connect(false).await;
+    }
+
+    async fn connect(automatic: bool) {
         crate::init_sodium();
         let (mut host, host_tx) = stub(true);
-        let (mut viewer, viewer_tx) = stub(false);
+        let (mut viewer, _viewer_tx) = stub(false);
         HUB.lock().unwrap().view = json!({"id":host.id});
         let mut host_fut = Box::pin(pair(&mut host));
 
@@ -457,32 +445,22 @@ mod tests {
         }
         view = HUB.lock().unwrap().view.clone();
         viewer.invite = view["packet"].as_str().unwrap().into();
-        viewer.key = view["key"].as_str().unwrap().into();
+        assert!(view.get("key").is_none());
+        assert!(viewer.invite.starts_with("RS2."));
+        assert!(open_invitation(&viewer).is_ok());
         let mut viewer_fut = Box::pin(pair(&mut viewer));
-        tokio::select! {
-            res=&mut viewer_fut=>panic!("viewer failed: {:?}",res.err()),
-            _=wait_phase("answer")=>{}
+        if !automatic {
+            tokio::select! {
+                res=&mut viewer_fut=>panic!("viewer failed: {:?}",res.err()),
+                _=wait_phase("answer")=>{}
+            }
+            view = HUB.lock().unwrap().view.clone();
+            let reply = view["packet"].as_str().unwrap();
+            assert!(reply.starts_with("RA2."));
+            assert!(wire::share_key(reply).is_err());
+            host_tx.send(reply.to_owned()).await.unwrap();
         }
-        view = HUB.lock().unwrap().view.clone();
-        host_tx
-            .send(view["packet"].as_str().unwrap().into())
-            .await
-            .unwrap();
-        tokio::select! {
-            res=&mut host_fut=>panic!("host failed: {:?}",res.err()),
-            res=&mut viewer_fut=>panic!("viewer failed: {:?}",res.err()),
-            _=wait_phase("verify")=>{}
-        }
-        let code = HUB.lock().unwrap().view["code"].clone();
-        host_tx.send("yes".into()).await.unwrap();
-        tokio::select! {
-            res=&mut host_fut=>panic!("early host: {:?}",res.err()),
-            res=&mut viewer_fut=>panic!("early viewer: {:?}",res.err()),
-            _=tokio::time::sleep(Duration::from_millis(300))=>{}
-        }
-        assert_eq!(code, HUB.lock().unwrap().view["code"]);
-        viewer_tx.send("yes".into()).await.unwrap();
-        let (mut a, mut b) = timeout(Duration::from_secs(5), async {
+        let (mut a, mut b) = timeout(Duration::from_secs(18), async {
             tokio::try_join!(host_fut, viewer_fut)
         })
         .await

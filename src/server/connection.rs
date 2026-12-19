@@ -3238,7 +3238,7 @@ impl Connection<'_> {
                     && is_logon();
 
             if crate::live_mode::PAIR_ONLY {
-                // This connection has already received both local confirmations over DTLS.
+                // The host submitted the matching reply and both DTLS peers proved their keys.
                 // Preserve configured second-factor and whitelist checks.
                 self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::Click);
                 if !self.send_logon_response_and_keep_alive().await { return false; }

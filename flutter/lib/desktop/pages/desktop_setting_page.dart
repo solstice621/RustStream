@@ -2814,7 +2814,7 @@ class _AboutState extends State<_About> {
                   caption: translate('Private screen streaming'),
                   version: version),
               _Card(title: 'Version', children: [
-                if (isWindows || isMacOS) field('Version', 'RustStream P2P 1'),
+                if (isWindows || isMacOS) field('Version', 'RustStream Share 2'),
                 field('Build Date', buildDate),
                 field('Room ID', myId),
                 field('Fingerprint', fingerprint),

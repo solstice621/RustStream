@@ -13,7 +13,20 @@ use std::{
 
 pub const MAX: usize = 49152;
 pub const TTL: u64 = 300;
-const PREFIX: &str = "RSP1.";
+const SHARE: &str = "RS2.";
+const REPLY: &str = "RA2.";
+
+// The invitation is a bearer credential. Only the offer embeds the session
+// key. Replies must authenticate under the host's original key.
+pub fn share_key(text: &str) -> ResultType<secretbox::Key> {
+    ensure!(text.len() <= MAX, "share limit");
+    let (encoded, _) = text
+        .strip_prefix(SHARE)
+        .and_then(|s| s.split_once('.'))
+        .ok_or_else(|| anyhow!("share format"))?;
+    secretbox::Key::from_slice(&crate::decode64(encoded)?).ok_or_else(|| anyhow!("key"))
+}
+
 pub fn now() -> ResultType<u64> {
     Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())
 }
@@ -25,6 +38,8 @@ pub struct Description {
     pub request: String,
     pub public: [u8; 32],
     pub sdp: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub returns: Vec<std::net::SocketAddr>,
 }
 
 fn valid_address(ip: IpAddr, lan: bool) -> bool {
@@ -157,6 +172,7 @@ impl Description {
         );
         Ok(Self {
             public: public.0,
+            returns: Vec::new(),
             request,
             expires,
             sdp: sanitize(obj["sdp"].as_str().unwrap_or_default(), lan)?,
@@ -172,14 +188,25 @@ impl Description {
         let nonce = secretbox::gen_nonce();
         let mut bytes = nonce.0.to_vec();
         bytes.extend(secretbox::seal(&serde_json::to_vec(self)?, &nonce, key));
-        let text = format!("{PREFIX}{}", crate::encode64(bytes));
+        let body = crate::encode64(bytes);
+        let text = if self.request.is_empty() {
+            format!("{SHARE}{}.{body}", crate::encode64(key.as_ref()))
+        } else {
+            format!("{REPLY}{body}")
+        };
         ensure!(text.len() <= MAX, "invite limit");
         Ok(text)
     }
 
     pub fn open(text: &str, key: &secretbox::Key, request: &str, lan: bool) -> ResultType<Self> {
         ensure!(text.len() <= MAX, "invite limit");
-        let bytes = crate::decode64(text.strip_prefix(PREFIX).ok_or_else(|| anyhow!("format"))?)?;
+        let body = if request.is_empty() {
+            let prefix = format!("{SHARE}{}.", crate::encode64(key.as_ref()));
+            text.strip_prefix(&prefix)
+        } else {
+            text.strip_prefix(REPLY)
+        };
+        let bytes = crate::decode64(body.ok_or_else(|| anyhow!("format"))?)?;
         ensure!(
             bytes.len() >= secretbox::NONCEBYTES + secretbox::MACBYTES,
             "truncated"
