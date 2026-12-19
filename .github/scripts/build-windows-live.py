@@ -57,6 +57,14 @@ def verify_x64(path):
             raise RuntimeError(f"Expected AMD64 PE file at {path}")
 
 
+def verify_studio(snapshot):
+    # A Rust core version alone cannot distinguish a stale Flutter frontend.
+    data = snapshot.read_bytes()
+    marker = "RustStream Studio UI 2"
+    if marker.encode("ascii") not in data and marker.encode("utf-16le") not in data:
+        raise RuntimeError("Wrong Flutter UI in data/app.so. Rebuild from the complete Studio UI 2 kit.")
+
+
 def package(release):
     exe = release / "RustStream.exe"
     for name in [exe.name, "flutter_windows.dll", "librustdesk.dll", "dylib_virtual_display.dll"]:
@@ -64,17 +72,20 @@ def package(release):
     for name in ["data/app.so", "data/icudtl.dat", "data/flutter_assets/AssetManifest.bin"]:
         if not (release / name).stat().st_size:
             raise RuntimeError(f"Empty runtime asset {name}")
+    verify_studio(release / "data/app.so")
+    if (release / "RustDesk.exe").exists():
+        raise RuntimeError("Mixed release directory. Close previous builds and retry in a fresh folder.")
     result = subprocess.run([exe, "--version"], cwd=release, capture_output=True,
                             timeout=30, text=True, check=True)
     if result.stdout.strip() != "1.5.5":
         raise RuntimeError(f"Unexpected client version {result.stdout!r}")
     out = ROOT / "dist"
     out.mkdir(exist_ok=True)
-    zip_path = out / "RustStream-AEC-windows-x64.zip"
+    zip_path = out / "RustStream-Studio-UI2-windows-x64.zip"
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(release.rglob("*")):
             if path.is_file() and path.suffix.lower() not in {".pdb", ".exp", ".lib"}:
-                archive.write(path, "RustStream/" + path.relative_to(release).as_posix())
+                archive.write(path, "RustStream-Studio-UI2/" + path.relative_to(release).as_posix())
     with zipfile.ZipFile(zip_path) as archive:
         if archive.testzip() is not None:
             raise RuntimeError("ZIP CRC check failed")
@@ -118,8 +129,10 @@ def main():
         raise RuntimeError("Flutter Windows engine checksum failed")
     with zipfile.ZipFile(engine) as archive:
         archive.extractall(FLUTTER / "bin/cache/artifacts/engine/windows-x64-release")
+    run(flutter, "clean", cwd=ROOT / "flutter")
     run(flutter, "pub", "get", "--enforce-lockfile", cwd=ROOT / "flutter")
-    run(flutter, "test", "--no-pub", "test/live_voice_test.dart", cwd=ROOT / "flutter")
+    run(flutter, "test", "--no-pub", "test/live_studio_test.dart",
+        "test/stream_settings_test.dart", "test/live_voice_test.dart", cwd=ROOT / "flutter")
     checkout("microsoft/vcpkg", VCPKG, VCPKG_SHA)
     run(VCPKG / "bootstrap-vcpkg.bat", "-disableMetrics", cwd=VCPKG)
     run(VCPKG / "vcpkg.exe", "install", "--triplet", "x64-windows-static",

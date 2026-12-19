@@ -65,13 +65,14 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final isIncomingOnly = bind.isIncomingOnly();
-    if (isIncomingOnly || bind.isOutgoingOnly()) {
-      return _buildBlock(child: _classicHome(context, isIncomingOnly));
-    }
     return _buildBlock(child: Obx(() {
-      if (!DesktopTabPage.liveMode.value) return _classicHome(context, false);
-      if (!widget.tools.value) return _studio();
+      final layout = DesktopTabPage.homeLayout;
+      if (layout == StudioLayout.classic) {
+        return _classicHome(context, bind.isIncomingOnly());
+      }
+      if (layout == StudioLayout.host || !widget.tools.value) {
+        return _studio(layout);
+      }
       final theme = streamSettingsTheme(Theme.of(context));
       return Theme(
         data: theme,
@@ -98,9 +99,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       ],
     );
 
-  Widget _studio() {
+  Widget _studio(StudioLayout layout) {
     return FutureBuilder<String>(
-      future: _lastRoom,
+      future: layout == StudioLayout.host ? null : _lastRoom,
       builder: (context, last) => ListenableBuilder(
         listenable: gFFI.serverModel,
         builder: (context, _) {
@@ -110,6 +111,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           final generating = translate('Generating ...');
           final click = model.approveMode == 'click';
           return LiveStudio(
+            layout: layout,
+            liveMode: DesktopTabPage.liveMode.value,
             translate: translate,
             roomId: id == generating ? '' : id,
             lastRoom: last.data ?? '',
@@ -125,8 +128,11 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                 loginMethod: approval ? 'request-approval' : ''),
             status: const OnlineStatusWidget(studio: true),
             alert: Column(children: [
-              _presetWarning,
-              if (systemError.isNotEmpty) buildInstallCard('', systemError, '', () {}),
+              if (layout != StudioLayout.viewer) _presetWarning,
+              if (layout == StudioLayout.host)
+                Obx(() => buildHelpCards(stateGlobal.updateUrl.value, false))
+              else if (systemError.isNotEmpty)
+                buildInstallCard('', systemError, '', () {}),
             ]),
             permissions: isMacOS && bind.mainGetBuildinOption(key:kOptionHideHelpCards) != 'Y'
                 ? _macPermissions(studio:true) : null,
@@ -994,7 +1000,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.resumed) {
       shouldBeBlocked(_block, canBeBlocked);
-      if (DesktopTabPage.liveMode.value && !bind.isIncomingOnly() && !bind.isOutgoingOnly()) {
+      if (DesktopTabPage.homeLayout == StudioLayout.full) {
         setState(() {
           _lastRoom = bind.mainGetLastRemoteId();
         });

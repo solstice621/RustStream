@@ -4,6 +4,29 @@ import 'stream_art.dart';
 
 typedef StudioTranslate = String Function(String);
 
+// The Windows shell is independent of the user's connection permissions.
+enum StudioLayout {
+  classic,
+  full,
+  host,
+  viewer;
+
+  static StudioLayout select({
+    required bool windows,
+    required bool macOS,
+    required bool liveMode,
+    required bool incomingOnly,
+    required bool outgoingOnly,
+  }) {
+    if (windows) {
+      if (incomingOnly) return host;
+      if (outgoingOnly) return viewer;
+      return full;
+    }
+    return macOS && liveMode && !incomingOnly && !outgoingOnly ? full : classic;
+  }
+}
+
 class StudioHeader extends StatelessWidget {
   const StudioHeader(
       {super.key,
@@ -13,7 +36,7 @@ class StudioHeader extends StatelessWidget {
       this.settings});
   final StudioTranslate translate;
   final bool tools;
-  final VoidCallback toggleTools;
+  final VoidCallback? toggleTools;
   final VoidCallback? settings;
 
   @override
@@ -35,7 +58,7 @@ class StudioHeader extends StatelessWidget {
                       fontSize: 20,
                       fontWeight: FontWeight.w800,
                       letterSpacing: -.65))),
-          if (box.maxWidth >= 335)
+          if (toggleTools != null && box.maxWidth >= 335)
             TextButton.icon(
                 onPressed: toggleTools,
                 icon: icon,
@@ -43,7 +66,7 @@ class StudioHeader extends StatelessWidget {
                     style: const TextStyle(
                         fontSize: 13, fontWeight: FontWeight.w500)),
                 style: TextButton.styleFrom(foregroundColor: streamMuted))
-          else
+          else if (toggleTools != null)
             IconButton(
                 onPressed: toggleTools,
                 tooltip: label,
@@ -114,12 +137,16 @@ class LiveStudio extends StatelessWidget {
       required this.onCopy,
       required this.onRefresh,
       required this.onJoin,
+      this.layout = StudioLayout.full,
+      this.liveMode = true,
       this.requireApproval = false,
       this.permissions,
       this.lastRoom = '',
       this.alert});
   final StudioTranslate translate;
   final String roomId, password, lastRoom;
+  final StudioLayout layout;
+  final bool liveMode;
   final bool requireApproval;
   final Widget status;
   final Widget? permissions, alert;
@@ -148,27 +175,31 @@ class LiveStudio extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             if (alert != null) alert!,
-                            _RoomBanner(studio: this, height: heroHeight),
-                            SizedBox(height: gap),
-                            LayoutBuilder(builder: (context, inner) {
-                              final width = inner.maxWidth;
-                              final split = permissions != null && width >= 650;
-                              final left = split
-                                  ? ((width - gap) * .52).floorToDouble()
-                                  : width;
-                              return Wrap(
-                                  spacing: gap,
-                                  runSpacing: gap,
-                                  children: [
-                                    SizedBox(width: left, child: join),
-                                    if (permissions != null)
-                                      SizedBox(
-                                          width: split
-                                              ? width - gap - left
-                                              : width,
-                                          child: permissions),
-                                  ]);
-                            }),
+                            if (layout != StudioLayout.viewer)
+                              _RoomBanner(studio: this, height: heroHeight),
+                            if (layout != StudioLayout.host) ...[
+                              SizedBox(height: gap),
+                              LayoutBuilder(builder: (context, inner) {
+                                final width = inner.maxWidth;
+                                final split =
+                                    permissions != null && width >= 650;
+                                final left = split
+                                    ? ((width - gap) * .52).floorToDouble()
+                                    : width;
+                                return Wrap(
+                                    spacing: gap,
+                                    runSpacing: gap,
+                                    children: [
+                                      SizedBox(width: left, child: join),
+                                      if (permissions != null)
+                                        SizedBox(
+                                            width: split
+                                                ? width - gap - left
+                                                : width,
+                                            child: permissions),
+                                    ]);
+                              }),
+                            ],
                           ]))));
         }));
   }
@@ -345,8 +376,10 @@ class _RoomBannerState extends State<_RoomBanner> with WidgetsBindingObserver {
                                       const SizedBox(width: 5),
                                       Flexible(
                                           child: Text(
-                                              tr(
-                                                  'New viewers start in view-only mode.'),
+                                              s.liveMode
+                                                  ? tr(
+                                                      'New viewers start in view-only mode.')
+                                                  : "${tr('Live mode')} · ${tr('Off')}",
                                               style: const TextStyle(
                                                   color: Color(0xffe1dfe9),
                                                   fontSize: 12))),

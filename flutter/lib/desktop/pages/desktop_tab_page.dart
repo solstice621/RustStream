@@ -15,6 +15,15 @@ import '../widgets/live_studio.dart';
 
 class DesktopTabPage extends StatefulWidget {
   static final liveMode = false.obs;
+
+  static StudioLayout get homeLayout => StudioLayout.select(
+        windows: isWindows,
+        macOS: isMacOS,
+        liveMode: liveMode.value,
+        incomingOnly: bind.isIncomingOnly(),
+        outgoingOnly: bind.isOutgoingOnly(),
+      );
+
   const DesktopTabPage({Key? key}) : super(key: key);
 
   @override
@@ -97,9 +106,8 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
   }
 
   Widget? _studioHeader() {
-    if (!DesktopTabPage.liveMode.value ||
-        bind.isIncomingOnly() ||
-        bind.isOutgoingOnly()) return null;
+    final layout = DesktopTabPage.homeLayout;
+    if (layout == StudioLayout.classic) return null;
     final state = tabController.state.value;
     if (state.tabs.any((tab) =>
         tab.key != kTabLabelHomePage && tab.key != kTabLabelSettingPage)) {
@@ -109,7 +117,7 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
     return StudioHeader(
       translate: translate,
       tools: settings || _tools.value,
-      toggleTools: () {
+      toggleTools: layout == StudioLayout.host && !settings ? null : () {
         if (settings) {
           _tools.value = false;
           tabController.remove(1);

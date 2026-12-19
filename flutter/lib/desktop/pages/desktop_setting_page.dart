@@ -2814,6 +2814,7 @@ class _AboutState extends State<_About> {
                   caption: translate('Private screen streaming'),
                   version: version),
               _Card(title: 'Version', children: [
+                if (isWindows) field('Version', 'RustStream Studio UI 2'),
                 field('Build Date', buildDate),
                 field('Room ID', myId),
                 field('Fingerprint', fingerprint),

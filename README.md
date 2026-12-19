@@ -4,7 +4,7 @@ RustStream 是基于 [RustDesk 1.5.5](https://github.com/rustdesk/rustdesk/tree/
 
 ## 试用直播模式
 
-1. 主播打开「设置 → 安全 → 权限」，确认已勾选「RustStream · 直播模式」。新连接默认关闭键鼠、剪贴板和文件传输，已有连接需重连才会应用新的默认值。关闭这个选项会恢复原来的首页和远程访问策略。
+1. 主播打开「设置 → 安全 → 权限」，确认已勾选「RustStream · 直播模式」。新连接默认关闭键鼠、剪贴板和文件传输，已有连接需重连才会应用新的默认值。Windows 始终显示 RustStream 主页。关闭直播模式会恢复原有的远程访问策略，首页显示「直播模式 · 关」。macOS 关闭直播模式时仍可切回原有首页。
 2. 主播在「常规 → 音频输入设备」检查系统音频。Mac 需要录屏授权。已有静音设置和禁止传声的策略仍然生效。
 3. 主播在「我的直播间」复制房间号，按需单独分享一次性密码。房间号沿用设备 ID。观众在「加入直播」输入房间号，按回车或点「进入直播间」，也可以勾选「请求主播批准，免输密码」后再加入。新观看配置以 60 fps 为目标，实际帧率和码率取决于硬件、网络及中继限制。ID 连接仍依赖 RustDesk 的连接协商服务。
 4. 观众工具栏显示「仅观看」时，可以点「申请操控」。竖向工具栏使用举手图标。申请会通过当前连接发送一条聊天消息，主播需要亲自授权。
@@ -35,7 +35,9 @@ RustStream 在 Windows 和 macOS 上分别编译与测试。先运行 `git submo
 
 编译前需在本地准备 Flutter Rust Bridge 生成文件，工具版本为 `flutter_rust_bridge_codegen 1.80.1` 和 `cargo-expand 1.0.95`。Windows 基线使用 Flutter 3.22.3 生成桥接代码，应用本身使用 3.24.5。macOS 的桥接和应用使用同一套 Flutter 3.44.9 源码补丁，见 [补丁目录](.github/patches)。生成文件不随 Git 提交。
 
-Windows x64 可以在包含上述桥接文件和子模块的源码目录执行 `python .github/scripts/build-windows-live.py`。需要 64 位 Python 3.10+、Git、Rustup、LLVM x64、Visual Studio 2022 的 C++ 桌面开发工作负载及 Windows SDK，并允许 Flutter 创建插件符号链接。脚本会联网准备固定版本的 Flutter、vcpkg、Rust 工具链和原生依赖，工具目录位于源码目录旁。构建后会检查四个主程序文件的 PE 架构、运行时资源与 `--version`，生成 `dist/RustStream-AEC-windows-x64.zip` 和 SHA-256 校验文件。将运行包完整解压后打开 `RustStream.exe`，不要只复制 EXE。
+Windows x64 可以在包含上述桥接文件和子模块的源码目录执行 `python .github/scripts/build-windows-live.py`。需要 64 位 Python 3.10+、Git、Rustup、LLVM x64、Visual Studio 2022 的 C++ 桌面开发工作负载及 Windows SDK，并允许 Flutter 创建插件符号链接。脚本会联网准备固定版本的 Flutter、vcpkg、Rust 工具链和原生依赖，工具目录位于源码目录旁。构建后会检查四个主程序文件的 PE 架构、运行时资源与 `--version`，确认编译后的 `data/app.so` 包含 Studio UI 2 标识，再生成 `dist/RustStream-Studio-UI2-windows-x64.zip` 和 SHA-256 校验文件。将运行包完整解压后打开 `RustStream.exe`，不要只复制 EXE。
+
+**Windows 更新检查**　GitHub 默认分支 `master` 保留旧代码。请使用 `feat/live-mode` 或新版 Release 的 BuildKit 附件。先从托盘退出旧客户端，将新版运行包完整解压到新目录，直接打开其中的 `RustStream.exe`。正常启动时可以看到「我的直播间」和「加入直播」，单向客户端只显示允许的功能。齿轮 → 关于 → 版本应显示 `RustStream Studio UI 2`。只替换 EXE 会继续加载旧的 Flutter 页面。
 
 在 Mac 上用独立的构建副本运行以下命令。脚本应用 Flutter 3.44 补丁，统一将该副本的 Rust、CocoaPods 和 Xcode 部署目标设为 macOS 12.3，并仅在本项目中使用 CocoaPods。脚本支持 macOS 自带的 `sed`，可重复运行。仓库保留 Windows 所用的未打补丁版本。
 
