@@ -139,7 +139,8 @@ class _PairStudioState extends State<PairStudio> {
       message = step == 'invite'
           ? t('分享密钥已复制，请私发给一位观众。',
               'Key copied. Send it privately to one viewer.')
-          : t('应答已复制，请立即发回房主。', 'Reply copied. Send it to the host now.');
+          : t('应答已复制。仅当房主仍显示「等待观众加入」时发回。',
+              'Reply copied. Send it only if the host still sees “Waiting for a viewer”.');
     } catch (_) {
       message =
           t('未能复制，请点击下方的复制按钮重试。', 'Copy failed. Use the copy button to retry.');
@@ -341,17 +342,17 @@ class _PairStudioState extends State<PairStudio> {
           panel([
             title(host
                 ? t('等待观众加入', 'Waiting for a viewer')
-                : t('把应答发给房主', 'Send your reply')),
+                : t('备用应答', 'Backup reply')),
             label(note.isNotEmpty
                 ? note
                 : host
                     ? t('仅分享给一位可信观众。', 'Share only with one trusted viewer.')
-                    : t('请将应答发给房主。', 'Send the reply to the host.')),
+                    : t('房主若仍在等待，请发回应答。',
+                        'Send the reply if the host is still waiting.')),
             Text(
                 host
                     ? t('密钥有效期剩余 $time', 'Key expires in $time')
-                    : t('请房主在 $time 内粘贴应答',
-                        'Ask the host to paste within $time'),
+                    : t('应答剩余 $time', 'Reply expires in $time'),
                 style: const TextStyle(
                     color: Colors.white,
                     fontSize: 14,
@@ -413,7 +414,9 @@ class _PairStudioState extends State<PairStudio> {
                 ? (session['host'] == true
                     ? t('正在生成分享密钥…', 'Creating share key…')
                     : t('正在加入直播…', 'Joining stream…'))
-                : t('正在连接…', 'Connecting…')),
+                : phase == 'waiting'
+                    ? t('已收到应答，正在连接…', 'Reply received. Connecting…')
+                    : t('正在连接…', 'Connecting…')),
             const SizedBox(height: 20),
             const LinearProgressIndicator(
                 color: streamAccent, backgroundColor: streamBorder),

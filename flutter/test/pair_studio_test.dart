@@ -82,6 +82,7 @@ void main() {
     await tick(tester);
     expect(copies, 1);
     expect(clipboard, reply);
+    expect(find.textContaining('仅当房主仍显示'), findsNothing);
     await tester.tap(find.text('粘贴'));
     await tick(tester);
     expect(writes.map((e) => e['op']), ['host', 'answer']);
@@ -104,6 +105,7 @@ void main() {
     await tick(tester);
     await tick(tester);
     expect(clipboard, reply);
+    expect(find.textContaining('仅当房主仍显示'), findsOneWidget);
     expect(copies, 1);
     view = {'id': 'a', 'phase': 'ready', 'peer': 'viewer'};
     await tick(tester);
