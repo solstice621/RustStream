@@ -10,22 +10,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter_hbb/common/widgets/peers_view.dart';
 import 'package:flutter_hbb/consts.dart';
-import 'package:flutter_hbb/models/ab_model.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
-import 'package:flutter_hbb/models/cm_file_model.dart';
-import 'package:flutter_hbb/models/file_model.dart';
-import 'package:flutter_hbb/models/group_model.dart';
-import 'package:flutter_hbb/models/peer_model.dart';
-import 'package:flutter_hbb/models/peer_tab_model.dart';
-import 'package:flutter_hbb/models/printer_model.dart';
 import 'package:flutter_hbb/models/server_model.dart';
 import 'package:flutter_hbb/models/shortcut_model.dart';
-import 'package:flutter_hbb/models/user_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/models/desktop_render_texture.dart';
-import 'package:flutter_hbb/models/terminal_model.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:flutter_hbb/utils/http_service.dart' as http;
@@ -365,30 +355,6 @@ class FfiModel with ChangeNotifier {
       } else if (name == 'chat_server_mode') {
         parent.target?.chatModel
             .receive(int.parse(evt['id'] as String), evt['text'] ?? '');
-      } else if (name == 'terminal_response') {
-        parent.target?.routeTerminalResponse(evt);
-      } else if (name == 'file_dir') {
-        parent.target?.fileModel.receiveFileDir(evt);
-      } else if (name == 'empty_dirs') {
-        parent.target?.fileModel.receiveEmptyDirs(evt);
-      } else if (name == 'job_progress') {
-        parent.target?.fileModel.jobController.tryUpdateJobProgress(evt);
-      } else if (name == 'job_done') {
-        bool? refresh =
-            await parent.target?.fileModel.jobController.jobDone(evt);
-        if (refresh == true) {
-          // many job done for delete directory
-          // todo: refresh may not work when confirm delete local directory
-          parent.target?.fileModel.refreshAll();
-        }
-      } else if (name == 'job_error') {
-        parent.target?.fileModel.handleJobError(evt);
-      } else if (name == 'override_file_confirm') {
-        parent.target?.fileModel.postOverrideFileConfirm(evt);
-      } else if (name == 'load_last_job') {
-        parent.target?.fileModel.jobController.loadLastJob(evt);
-      } else if (name == 'update_folder_files') {
-        parent.target?.fileModel.jobController.updateFolderFiles(evt);
       } else if (name == 'add_connection') {
         parent.target?.serverModel.addConnection(evt);
       } else if (name == 'on_client_remove') {
@@ -432,37 +398,18 @@ class FfiModel with ChangeNotifier {
         parent.target?.serverModel.updateVoiceCallState(evt);
       } else if (name == 'fingerprint') {
         FingerprintState.find(peerId).value = evt['fingerprint'] ?? '';
-      } else if (name == "sync_peer_hash_password_to_personal_ab") {
-        if (desktopType == DesktopType.main || isWeb || isMobile) {
-          final id = evt['id'];
-          final hash = evt['hash'];
-          if (id != null && hash != null) {
-            gFFI.abModel
-                .changePersonalHashPassword(id.toString(), hash.toString());
-          }
-        }
-      } else if (name == "cm_file_transfer_log") {
-        if (isDesktop) {
-          gFFI.cmFileModel.onFileTransferLog(evt);
-        }
       } else if (name == 'sync_peer_option') {
         _handleSyncPeerOption(evt, peerId);
       } else if (name == 'follow_current_display') {
         handleFollowCurrentDisplay(evt, sessionId, peerId);
       } else if (name == 'use_texture_render') {
         _handleUseTextureRender(evt, sessionId, peerId);
-      } else if (name == "send_emptry_dirs") {
-        if (isWeb) {
-          parent.target?.fileModel.sendEmptyDirs(evt);
-        }
       } else if (name == "record_status") {
         if (desktopType == DesktopType.remote ||
             desktopType == DesktopType.viewCamera ||
             isMobile) {
           parent.target?.recordingModel.updateStatus(evt['start'] == 'true');
         }
-      } else if (name == "printer_request") {
-        _handlePrinterRequest(evt, sessionId, peerId);
       } else if (name == 'screenshot') {
         _handleScreenshot(evt, sessionId, peerId);
       } else if (name == 'exit_relative_mouse_mode') {
@@ -545,178 +492,6 @@ class FfiModel with ChangeNotifier {
         tag: '$msgBoxType-$msgBoxTitle-$msgBoxTitle',
       );
     }
-  }
-
-  _handlePrinterRequest(
-      Map<String, dynamic> evt, SessionID sessionId, String peerId) {
-    final id = evt['id'];
-    final path = evt['path'];
-    final dialogManager = parent.target!.dialogManager;
-    dialogManager.show((setState, close, context) {
-      PrinterOptions printerOptions = PrinterOptions.load();
-      final saveSettings = mainGetLocalBoolOptionSync(kKeyPrinterSave).obs;
-      final dontShowAgain = false.obs;
-      final Rx<String> selectedPrinterName = printerOptions.printerName.obs;
-      final printerNames = printerOptions.printerNames;
-      final defaultOrSelectedGroupValue =
-          (printerOptions.action == kValuePrinterIncomingJobDismiss
-                  ? kValuePrinterIncomingJobDefault
-                  : printerOptions.action)
-              .obs;
-
-      onRatioChanged(String? value) {
-        defaultOrSelectedGroupValue.value =
-            value ?? kValuePrinterIncomingJobDefault;
-      }
-
-      onSubmit() {
-        final printerName = defaultOrSelectedGroupValue.isEmpty
-            ? ''
-            : selectedPrinterName.value;
-        bind.sessionPrinterResponse(
-            sessionId: sessionId, id: id, path: path, printerName: printerName);
-        if (saveSettings.value || dontShowAgain.value) {
-          bind.mainSetLocalOption(key: kKeyPrinterSelected, value: printerName);
-          bind.mainSetLocalOption(
-              key: kKeyPrinterIncomingJobAction,
-              value: defaultOrSelectedGroupValue.value);
-        }
-        if (dontShowAgain.value) {
-          mainSetLocalBoolOption(kKeyPrinterAllowAutoPrint, true);
-        }
-        close();
-      }
-
-      onCancel() {
-        if (dontShowAgain.value) {
-          bind.mainSetLocalOption(
-              key: kKeyPrinterIncomingJobAction,
-              value: kValuePrinterIncomingJobDismiss);
-        }
-        close();
-      }
-
-      final printerItemHeight = 30.0;
-      final selectionAreaHeight =
-          printerItemHeight * min(8.0, max(printerNames.length, 3.0));
-      final content = Column(
-        children: [
-          Text(translate('print-incoming-job-confirm-tip')),
-          Row(
-            children: [
-              Obx(() => Radio<String>(
-                  value: kValuePrinterIncomingJobDefault,
-                  groupValue: defaultOrSelectedGroupValue.value,
-                  onChanged: onRatioChanged)),
-              GestureDetector(
-                  child: Text(translate('use-the-default-printer-tip')),
-                  onTap: () => onRatioChanged(kValuePrinterIncomingJobDefault)),
-            ],
-          ),
-          Column(
-            children: [
-              Row(children: [
-                Obx(() => Radio<String>(
-                    value: kValuePrinterIncomingJobSelected,
-                    groupValue: defaultOrSelectedGroupValue.value,
-                    onChanged: onRatioChanged)),
-                GestureDetector(
-                    child: Text(translate('use-the-selected-printer-tip')),
-                    onTap: () =>
-                        onRatioChanged(kValuePrinterIncomingJobSelected)),
-              ]),
-              SizedBox(
-                height: selectionAreaHeight,
-                width: 500,
-                child: ListView.builder(
-                    itemBuilder: (context, index) {
-                      return Obx(() => GestureDetector(
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: selectedPrinterName.value ==
-                                        printerNames[index]
-                                    ? (defaultOrSelectedGroupValue.value ==
-                                            kValuePrinterIncomingJobSelected
-                                        ? MyTheme.button
-                                        : MyTheme.button.withOpacity(0.5))
-                                    : Theme.of(context).cardColor,
-                                borderRadius: BorderRadius.all(
-                                  Radius.circular(5.0),
-                                ),
-                              ),
-                              key: ValueKey(printerNames[index]),
-                              height: printerItemHeight,
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(left: 10.0),
-                                  child: Text(
-                                    printerNames[index],
-                                    style: TextStyle(fontSize: 14),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            onTap: defaultOrSelectedGroupValue.value ==
-                                    kValuePrinterIncomingJobSelected
-                                ? () {
-                                    selectedPrinterName.value =
-                                        printerNames[index];
-                                  }
-                                : null,
-                          ));
-                    },
-                    itemCount: printerNames.length),
-              ),
-            ],
-          ),
-          Row(
-            children: [
-              Obx(() => Checkbox(
-                  value: saveSettings.value,
-                  onChanged: (value) {
-                    if (value != null) {
-                      saveSettings.value = value;
-                      mainSetLocalBoolOption(kKeyPrinterSave, value);
-                    }
-                  })),
-              GestureDetector(
-                  child: Text(translate('save-settings-tip')),
-                  onTap: () {
-                    saveSettings.value = !saveSettings.value;
-                    mainSetLocalBoolOption(kKeyPrinterSave, saveSettings.value);
-                  }),
-            ],
-          ),
-          Row(
-            children: [
-              Obx(() => Checkbox(
-                  value: dontShowAgain.value,
-                  onChanged: (value) {
-                    if (value != null) {
-                      dontShowAgain.value = value;
-                    }
-                  })),
-              GestureDetector(
-                  child: Text(translate('dont-show-again-tip')),
-                  onTap: () {
-                    dontShowAgain.value = !dontShowAgain.value;
-                  }),
-            ],
-          ),
-        ],
-      );
-      return CustomAlertDialog(
-        title: Text(translate('Incoming Print Job')),
-        content: content,
-        actions: [
-          dialogButton('OK', onPressed: onSubmit),
-          dialogButton('Cancel', onPressed: onCancel),
-        ],
-        onSubmit: onSubmit,
-        onCancel: onCancel,
-      );
-    });
   }
 
   _handleUseTextureRender(
@@ -1411,15 +1186,7 @@ class FfiModel with ChangeNotifier {
     if (isMobile) {
       virtualMouseMode.loadOptions();
     }
-    if (connType == ConnType.fileTransfer) {
-      parent.target?.fileModel.onReady();
-    } else if (connType == ConnType.terminal) {
-      // Call onReady on all registered terminal models
-      final models = parent.target?._terminalModels.values ?? [];
-      for (final model in models) {
-        model.onReady();
-      }
-    } else if (connType == ConnType.defaultConn ||
+    if (connType == ConnType.defaultConn ||
         connType == ConnType.viewCamera) {
       List<Display> newDisplays = [];
       List<dynamic> displays = json.decode(evt['displays']);
@@ -4052,27 +3819,12 @@ class FFI {
   late final CanvasModel canvasModel; // session
   late final ServerModel serverModel; // global
   late final ChatModel chatModel; // session
-  late final FileModel fileModel; // session
-  late final AbModel abModel; // global
-  late final GroupModel groupModel; // global
-  late final UserModel userModel; // global
-  late final PeerTabModel peerTabModel; // global
   late final QualityMonitorModel qualityMonitorModel; // session
   late final RecordingModel recordingModel; // session
   late final InputModel inputModel; // session
   late final ElevationModel elevationModel; // session
-  late final CmFileModel cmFileModel; // cm
   late final TextureModel textureModel; //session
   late final ShortcutModel shortcutModel; // session
-  late final Peers recentPeersModel; // global
-  late final Peers favoritePeersModel; // global
-  late final Peers lanPeersModel; // global
-
-  // Terminal model registry for multiple terminals
-  final Map<int, TerminalModel> _terminalModels = {};
-
-  // Getter for terminal models
-  Map<int, TerminalModel> get terminalModels => _terminalModels;
 
   FFI(SessionID? sId) {
     sessionId = sId ?? (isDesktop ? Uuid().v4obj() : _constSessionId);
@@ -4082,28 +3834,12 @@ class FFI {
     canvasModel = CanvasModel(WeakReference(this));
     serverModel = ServerModel(WeakReference(this));
     chatModel = ChatModel(WeakReference(this));
-    fileModel = FileModel(WeakReference(this));
-    userModel = UserModel(WeakReference(this));
-    peerTabModel = PeerTabModel(WeakReference(this));
-    abModel = AbModel(WeakReference(this));
-    groupModel = GroupModel(WeakReference(this));
     qualityMonitorModel = QualityMonitorModel(WeakReference(this));
     recordingModel = RecordingModel(WeakReference(this));
     inputModel = InputModel(WeakReference(this));
     elevationModel = ElevationModel(WeakReference(this));
-    cmFileModel = CmFileModel(WeakReference(this));
     textureModel = TextureModel(WeakReference(this));
     shortcutModel = ShortcutModel(WeakReference(this));
-    recentPeersModel = Peers(
-        name: PeersModelName.recent,
-        loadEvent: LoadEvent.recent,
-        getInitPeers: null);
-    favoritePeersModel = Peers(
-        name: PeersModelName.favorite,
-        loadEvent: LoadEvent.favorite,
-        getInitPeers: null);
-    lanPeersModel = Peers(
-        name: PeersModelName.lan, loadEvent: LoadEvent.lan, getInitPeers: null);
   }
 
   /// Mobile reuse FFI
@@ -4389,11 +4125,6 @@ class FFI {
       platformFFI.clearVideoFrameCallback();
     }
     chatModel.close();
-    // Close all terminal models
-    for (final model in _terminalModels.values) {
-      model.dispose();
-    }
-    _terminalModels.clear();
     if (imageModel.image != null && !isWebDesktop) {
       await setCanvasConfig(
           sessionId,
@@ -4432,27 +4163,6 @@ class FFI {
   Future<T?> invokeMethodWithResult<T>(String method,
       [dynamic arguments]) async {
     return await platformFFI.invokeMethodWithResult<T>(method, arguments);
-  }
-
-  // Terminal model management
-  void registerTerminalModel(int terminalId, TerminalModel model) {
-    debugPrint('[FFI] Registering terminal model for terminal $terminalId');
-    _terminalModels[terminalId] = model;
-  }
-
-  void unregisterTerminalModel(int terminalId) {
-    debugPrint('[FFI] Unregistering terminal model for terminal $terminalId');
-    _terminalModels.remove(terminalId);
-  }
-
-  void routeTerminalResponse(Map<String, dynamic> evt) {
-    final int terminalId = TerminalModel.getTerminalIdFromEvt(evt);
-
-    // Route to specific terminal model if it exists
-    final model = _terminalModels[terminalId];
-    if (model != null) {
-      model.handleTerminalResponse(evt);
-    }
   }
 }
 

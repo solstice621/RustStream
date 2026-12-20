@@ -57,7 +57,6 @@ RustStream is an independent private P2P screen-streaming desktop client (**Wind
   - `flutter/pubspec.lock`: must apply `.github/patches/flutter_3.44_pubspec.lock.diff` cleanly and pass `--enforce-lockfile`
   - `flutter/lib/common.dart`: `dialogTheme: DialogTheme(`, `tabBarTheme: const TabBarTheme(`
   - `flutter/lib/common/widgets/dialog.dart`: `inputFormatters: inputFormatters,`
-  - `flutter/lib/desktop/pages/connection_page.dart`: `controller: fieldTextEditingController,`
   - `vcpkg.json` overlays: retain `res/vcpkg/` and `res/vcpkg-triplets/`.
 
 ### Bridge-Free Flutter Testability
