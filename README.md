@@ -1,6 +1,6 @@
 # RustStream
 
-RustStream 是基于 [RustDesk 1.5.5](https://github.com/rustdesk/rustdesk/tree/1.5.5) 的桌面端私密直播实验项目。本地配对分支为 `feat/offline-pairing`，目前面向 Windows x64 和 Apple Silicon。
+RustStream 是基于 [RustDesk 1.5.5](https://github.com/rustdesk/rustdesk/tree/1.5.5) 的桌面端私密直播实验项目。主分支为 `master`，目前面向 Windows x64 和 Apple Silicon。
 
 ## 试用直播模式
 
