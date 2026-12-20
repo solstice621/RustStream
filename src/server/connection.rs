@@ -75,8 +75,6 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use crate::virtual_display_manager;
 pub type Sender = mpsc::UnboundedSender<(Instant, Arc<Message>)>;
 
-#[cfg(target_os = "linux")]
-mod linux_terminal;
 mod trusted_devices;
 
 const FAILURE_IDX_ID_WHITELIST: usize = 2;

@@ -44,16 +44,6 @@ if #[cfg(not(target_os = "ios"))] {
 mod clipboard_service;
 #[cfg(target_os = "android")]
 pub use clipboard_service::is_clipboard_service_ok;
-#[cfg(target_os = "linux")]
-pub(crate) mod wayland;
-#[cfg(all(target_os = "linux", feature = "drm"))]
-pub(crate) mod drm_capturer;
-#[cfg(target_os = "linux")]
-pub mod uinput;
-#[cfg(target_os = "linux")]
-pub mod rdp_input;
-#[cfg(target_os = "linux")]
-pub mod dbus;
 #[cfg(not(target_os = "android"))]
 pub mod input_service;
 } else {

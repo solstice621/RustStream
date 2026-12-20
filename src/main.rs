@@ -30,8 +30,9 @@ fn main() -> std::process::ExitCode {
     // as a non-zero process exit status for CLI callers.
     let exit_code = match crate::core_main::core_main() {
         Some(crate::core_main::CoreMainAction::StartUi(mut args)) => {
-            ui::start(&mut args);
-            std::process::ExitCode::SUCCESS
+            let _ = &mut args;
+            eprintln!("Sciter UI has been removed; build RustStream with --features flutter.");
+            std::process::ExitCode::FAILURE
         }
         Some(crate::core_main::CoreMainAction::ExitFailure(err)) => {
             eprintln!("Command failed: {err}");

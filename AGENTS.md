@@ -116,8 +116,8 @@ RustStream is an independent private P2P screen-streaming desktop client (**Wind
 - Never commit real IDs, tokens, or personal credentials.
 
 ### Localization (`src/lang/*.rs`)
-- `template.rs` is the master key list; `en.rs` holds only keys whose English text differs from the key; other locales hold the full key set with `""` for untranslated entries (`it.rs` stays `""` for new keys).
-- Append new sentence-case keys (acronyms like ID, IP, 2FA uppercase) to the end of `template.rs` and every `src/lang/*.rs`, preserving `{}` placeholders, escapes (`\n`, `\"`), and technical/brand tokens verbatim.
+- RustStream maintains only `template.rs` (master key list), `en.rs` (keys whose English text differs from the key), `cn.rs` (`zh-cn`), and `tw.rs` (`zh-tw`).
+- Append new sentence-case keys (acronyms like ID, IP, 2FA uppercase) to the end of `template.rs`, `en.rs`, `cn.rs`, and `tw.rs`, preserving `{}` placeholders, escapes (`\n`, `\"`), and technical/brand tokens verbatim.
 
 ## License Compliance (AGPL-3.0)
 - Retain [LICENCE](LICENCE), upstream copyright notices (`Copyright © ... Purslane Tech Pte. Ltd.`), and the upstream `RustDesk 1.5.5` attribution link in the About page (`flutter/lib/desktop/pages/desktop_setting_page.dart`) and [README.md](README.md).

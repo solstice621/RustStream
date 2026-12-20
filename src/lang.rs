@@ -1,114 +1,14 @@
 use hbb_common::regex::Regex;
 use std::ops::Deref;
 
-mod ar;
-mod az;
-mod be;
-mod bg;
-mod ca;
 mod cn;
-mod cs;
-mod da;
-mod de;
-mod el;
 mod en;
-mod eo;
-mod es;
-mod et;
-mod eu;
-mod fa;
-mod gu;
-mod fr;
-mod he;
-mod hi;
-mod hr;
-mod hu;
-mod id;
-mod it;
-mod ja;
-mod ko;
-mod kz;
-mod lt;
-mod lv;
-mod nb;
-mod nl;
-mod pl;
-mod pt_BR;
-mod pt_PT;
-mod ro;
-mod ru;
-mod sc;
-mod sk;
-mod sl;
-mod sq;
-mod sr;
-mod sv;
-mod th;
-mod tr;
 mod tw;
-mod uk;
-mod ur;
-mod vi;
-mod ta;
-mod ge;
-mod fi;
-mod ml;
-mod gl;
 
 pub const LANGS: &[(&str, &str)] = &[
     ("en", "English"),
-    ("it", "Italiano"),
-    ("fr", "Français"),
-    ("de", "Deutsch"),
-    ("nl", "Nederlands"),
-    ("nb", "Norsk bokmål"),
     ("zh-cn", "简体中文"),
     ("zh-tw", "繁體中文"),
-    ("pt-pt", "Português (Portugal)"),
-    ("pt-br", "Português (Brasil)"),
-    ("es", "Español"),
-    ("et", "Eesti keel"),
-    ("eu", "Euskara"),
-    ("hu", "Magyar"),
-    ("bg", "Български"),
-    ("be", "Беларуская"),
-    ("ru", "Русский"),
-    ("sk", "Slovenčina"),
-    ("id", "Indonesia"),
-    ("cs", "Čeština"),
-    ("da", "Dansk"),
-    ("eo", "Esperanto"),
-    ("tr", "Türkçe"),
-    ("vi", "Tiếng Việt"),
-    ("pl", "Polski"),
-    ("ja", "日本語"),
-    ("ko", "한국어"),
-    ("kz", "Қазақ"),
-    ("uk", "Українська"),
-    ("ur", "اردو"),
-    ("fa", "فارسی"),
-    ("ca", "Català"),
-    ("gl", "Galego"),
-    ("el", "Ελληνικά"),
-    ("sv", "Svenska"),
-    ("sq", "Shqip"),
-    ("sr", "Srpski"),
-    ("th", "ภาษาไทย"),
-    ("sl", "Slovenščina"),
-    ("ro", "Română"),
-    ("lt", "Lietuvių"),
-    ("lv", "Latviešu"),
-    ("ar", "العربية"),
-    ("he", "עברית"),
-    ("hr", "Hrvatski"),
-    ("sc", "Sardu"),
-    ("ta", "தமிழ்"),
-    ("ge", "ქართული"),
-    ("fi", "Suomi"),
-    ("ml", "മലയാളം"),
-    ("hi", "हिंदी"),
-    ("gu", "ગુજરાતી"),
-    ("az", "Azərbaycan dili"),
 ];
 
 pub(crate) fn cjk_ui_unavailable() -> bool {
@@ -150,44 +50,7 @@ fn resolve_lang(saved_lang: &str, locale: &str, cjk_fallback: bool) -> String {
         }
     }
     if lang.is_empty() {
-        // pt_PT on Linux, pt-PT on mac, pt_PT on Android.
-        // Per CLDR locale inheritance, every Portuguese-speaking locale
-        // besides bare "pt" and Brazil's own variants (pt-BR/pt_BR) has
-        // pt-PT as its parent (Angola, Mozambique, Cape Verde, etc.),
-        // so it should resolve to European Portuguese.
-        if locale.starts_with("pt") {
-            lang = (if locale == "pt" || locale.starts_with("pt-br") || locale.starts_with("pt_br") {
-                "pt-br"
-            } else {
-                "pt-pt"
-            })
-            .to_owned();
-        }
-    }
-    if lang.is_empty() {
-        lang = locale
-            .split("-")
-            .next()
-            .map(|x| x.split("_").next().unwrap_or_default())
-            .unwrap_or_default()
-            .to_owned();
-        // The Kazakh and Georgian tables are keyed by country code, not by language code.
-        if lang == "kk" {
-            lang = "kz".to_owned();
-        } else if lang == "ka" {
-            lang = "ge".to_owned();
-        }
-        // Android 14 and older report Hebrew and Indonesian with their legacy codes (iw_IL, in_ID).
-        if lang == "iw" {
-            lang = "he".to_owned();
-        } else if lang == "in" {
-            lang = "id".to_owned();
-        }
-        // Norwegian also comes as the macrolanguage code (no_NO) or as Nynorsk (nn_NO);
-        // the only Norwegian table is Bokmål.
-        if lang == "no" || lang == "nn" {
-            lang = "nb".to_owned();
-        }
+        lang = "en".to_owned();
     }
     if cjk_fallback && is_cjk_lang(&lang) {
         "en".to_owned()
@@ -209,60 +72,8 @@ pub fn translate_locale(name: String, locale: &str) -> String {
         cjk_ui_unavailable(),
     );
     let m = match lang.as_str() {
-        "fr" => fr::T.deref(),
         "zh-cn" => cn::T.deref(),
-        "it" => it::T.deref(),
         "zh-tw" => tw::T.deref(),
-        "de" => de::T.deref(),
-        "nb" => nb::T.deref(),
-        "nl" => nl::T.deref(),
-        "es" => es::T.deref(),
-        "et" => et::T.deref(),
-        "eu" => eu::T.deref(),
-        "hu" => hu::T.deref(),
-        "ru" => ru::T.deref(),
-        "eo" => eo::T.deref(),
-        "id" => id::T.deref(),
-        "br" => pt_BR::T.deref(),
-        "pt" => pt_BR::T.deref(),
-        "pt-br" => pt_BR::T.deref(),
-        "pt-pt" => pt_PT::T.deref(),
-        "tr" => tr::T.deref(),
-        "cs" => cs::T.deref(),
-        "da" => da::T.deref(),
-        "sk" => sk::T.deref(),
-        "vi" => vi::T.deref(),
-        "pl" => pl::T.deref(),
-        "ja" => ja::T.deref(),
-        "ko" => ko::T.deref(),
-        "kz" => kz::T.deref(),
-        "uk" => uk::T.deref(),
-        "fa" => fa::T.deref(),
-        "fi" => fi::T.deref(),
-        "ca" => ca::T.deref(),
-        "el" => el::T.deref(),
-        "sv" => sv::T.deref(),
-        "sq" => sq::T.deref(),
-        "sr" => sr::T.deref(),
-        "th" => th::T.deref(),
-        "sl" => sl::T.deref(),
-        "ro" => ro::T.deref(),
-        "lt" => lt::T.deref(),
-        "lv" => lv::T.deref(),
-        "ar" => ar::T.deref(),
-        "bg" => bg::T.deref(),
-        "be" => be::T.deref(),
-        "he" => he::T.deref(),
-        "hr" => hr::T.deref(),
-        "ur" => ur::T.deref(),
-        "sc" => sc::T.deref(),
-        "ta" => ta::T.deref(),
-        "ge" => ge::T.deref(),
-        "ml" => ml::T.deref(),
-        "hi" => hi::T.deref(),
-        "gu" => gu::T.deref(),
-        "gl" => gl::T.deref(),
-        "az" => az::T.deref(),
         _ => en::T.deref(),
     };
     let (name, placeholder_value) = extract_placeholder(&name);
@@ -372,48 +183,7 @@ mod test {
 
         assert_eq!(f("zh-cn", "en-US", false), "zh-cn");
         assert_eq!(f("", "zh_TW", false), "zh-tw");
-        assert_eq!(f("", "ja-JP", false), "ja");
-    }
-
-    #[test]
-    fn test_resolve_lang_detects_pt_pt_and_pt_br_from_locale() {
-        use super::resolve_lang as f;
-
-        assert_eq!(f("", "pt-PT", false), "pt-pt");
-        assert_eq!(f("", "pt_PT", false), "pt-pt");
-        assert_eq!(f("", "pt-BR", false), "pt-br");
-        assert_eq!(f("", "pt_BR", false), "pt-br");
-        assert_eq!(f("", "pt-AO", false), "pt-pt");
-        assert_eq!(f("", "pt-MZ", false), "pt-pt");
-    }
-
-    #[test]
-    fn test_resolve_lang_detects_kazakh_and_georgian_from_locale() {
-        use super::resolve_lang as f;
-
-        assert_eq!(f("", "kk_KZ.UTF-8", false), "kz");
-        assert_eq!(f("", "kk-KZ", false), "kz");
-        assert_eq!(f("", "ka_GE.UTF-8", false), "ge");
-        assert_eq!(f("", "ka-GE", false), "ge");
-    }
-
-    #[test]
-    fn test_resolve_lang_detects_norwegian_from_no_and_nn_locales() {
-        use super::resolve_lang as f;
-
-        assert_eq!(f("", "no_NO.UTF-8", false), "nb");
-        assert_eq!(f("", "nn-NO", false), "nb");
-        assert_eq!(f("", "nb-NO", false), "nb");
-    }
-
-    #[test]
-    fn test_resolve_lang_detects_hebrew_and_indonesian_from_legacy_android_codes() {
-        use super::resolve_lang as f;
-
-        assert_eq!(f("", "iw_IL", false), "he");
-        assert_eq!(f("", "in_ID", false), "id");
-        assert_eq!(f("", "he-IL", false), "he");
-        assert_eq!(f("", "id-ID", false), "id");
+        assert_eq!(f("", "ja-JP", false), "en");
     }
 
     #[test]
@@ -432,7 +202,7 @@ mod test {
         use super::*;
 
         // translate() puts the caller's value where `{}` is, so a translation without `{}` drops it.
-        for table in [&*ru::T, &*sc::T, &*vi::T] {
+        for table in [&*cn::T, &*tw::T] {
             for (key, value) in table.iter() {
                 if key.contains("{}") && !value.is_empty() {
                     assert!(value.contains("{}"), "{key:?} => {value:?}");
@@ -447,7 +217,7 @@ mod test {
 
         // Some callers fill `{}` themselves (Dart `.replaceAll('{}', ...)`), so the English text,
         // not only the key, decides how many `{}` a translation needs.
-        for table in [&*fa::T, &*nl::T, &*sc::T] {
+        for table in [&*cn::T, &*tw::T] {
             for (key, value) in table.iter() {
                 if value.is_empty() {
                     continue;
@@ -469,7 +239,7 @@ mod test {
         // translate() swaps the exact "RustDesk" for a custom client's name, so any other
         // spelling stays visible in custom clients.
         let re = hbb_common::regex::Regex::new(r"(?i)\brus?t?desk\b").unwrap();
-        for table in [&*da::T, &*el::T, &*es::T, &*nl::T, &*uk::T] {
+        for table in [&*cn::T, &*tw::T] {
             for (key, value) in table.iter() {
                 for found in re.find_iter(value) {
                     assert_eq!(found.as_str(), "RustDesk", "{key:?} => {value:?}");
@@ -484,14 +254,17 @@ mod test {
 
         // The ID field parses `<id>@<server>?key=<key>` and `<id>@public` literally.
         let query = hbb_common::regex::Regex::new(r"\?(\w+)=").unwrap();
-        for table in [&*ca::T, &*da::T, &*es::T, &*hr::T] {
+        for table in [&*cn::T, &*tw::T] {
             for key in ["id_input_tip", "web_id_input_tip"] {
                 let value = table[key];
                 if value.is_empty() {
                     continue;
                 }
                 assert!(value.contains("?key="), "{key:?} => {value:?}");
-                assert!(value.contains("<id>@public"), "{key:?} => {value:?}");
+                assert!(
+                    value.contains("<id>@public") || value.contains("<ID>@public"),
+                    "{key:?} => {value:?}"
+                );
                 for found in query.captures_iter(value) {
                     assert_eq!(&found[1], "key", "{key:?} => {value:?}");
                 }

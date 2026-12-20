@@ -1,5 +1,3 @@
-#[cfg(target_os = "linux")]
-pub use linux::*;
 #[cfg(target_os = "macos")]
 pub use macos::*;
 #[cfg(windows)]
@@ -16,15 +14,6 @@ pub mod macos;
 
 #[cfg(target_os = "macos")]
 pub mod delegate;
-
-#[cfg(target_os = "linux")]
-pub mod linux;
-
-#[cfg(target_os = "linux")]
-pub mod gtk_sudo;
-
-#[cfg(target_os = "android")]
-pub mod android_log;
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use base::message_proto::CursorData;
